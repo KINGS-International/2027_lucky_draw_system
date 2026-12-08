@@ -2,7 +2,11 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: sudo bash deploy/install.sh --domain draw.example.com --email it@example.com'
+    cat <<'USAGE'
+Usage:
+  sudo bash deploy/install.sh --existing-proxy [--bind 127.0.0.1:5173]
+  sudo bash deploy/install.sh --domain draw.example.com --email it@example.com
+USAGE
 }
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
@@ -12,21 +16,43 @@ fi
 
 domain=''
 email=''
+bind=''
+existing_proxy=false
 while (( $# )); do
+    if [[ $1 == --existing-proxy ]]; then
+        existing_proxy=true
+        shift
+        continue
+    fi
     if (( $# < 2 )); then usage >&2; exit 2; fi
     case "$1" in
         --domain) domain=$2 ;;
         --email) email=$2 ;;
+        --bind) bind=$2 ;;
         *) usage >&2; exit 2 ;;
     esac
     shift 2
 done
 
 label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
-if [[ ! $domain =~ ^($label\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ || ${#domain} -gt 253 ||
+if $existing_proxy; then
+    if [[ -n $domain || -n $email ]]; then usage >&2; exit 2; fi
+    bind=${bind:-127.0.0.1:5173}
+    ipv4_octet='(0|[1-9][0-9]{0,2})'
+    if [[ ! $bind =~ ^($ipv4_octet\.){3}$ipv4_octet:[1-9][0-9]{0,4}$ ]]; then
+        usage >&2; exit 2
+    fi
+    IFS=. read -r -a octets <<<"${bind%:*}"
+    for octet in "${octets[@]}"; do
+        if (( octet > 255 )); then usage >&2; exit 2; fi
+    done
+    if (( ${bind##*:} > 65535 )); then usage >&2; exit 2; fi
+elif [[ -n $bind || ! $domain =~ ^($label\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ || ${#domain} -gt 253 ||
       ! $email =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ || $email == -* ]]; then
     usage >&2
     exit 2
+else
+    bind=127.0.0.1:8097
 fi
 if (( EUID != 0 )) || [[ ! -d /run/systemd/system ]] || ! command -v apt-get >/dev/null; then
     echo 'Run as root on an Ubuntu server with systemd and APT.' >&2
@@ -41,8 +67,13 @@ enabled=/etc/nginx/sites-enabled/kings-lucky-draw
 acme_root=/var/www/kings-lucky-draw-acme
 certificate=/etc/letsencrypt/live/$domain
 service=kings-lucky-draw.service
+probe_host=${bind%:*}
+port=${bind##*:}
+if [[ $probe_host == 0.0.0.0 ]]; then probe_host=127.0.0.1; fi
 
-for file in app.py wsgi.py KINGS_Lucky_Draw.html winners.html requirements.txt deploy/kings-lucky-draw.service deploy/nginx.conf; do
+files=(app.py wsgi.py KINGS_Lucky_Draw.html winners.html requirements.txt deploy/kings-lucky-draw.service)
+if ! $existing_proxy; then files+=(deploy/nginx.conf); fi
+for file in "${files[@]}"; do
     [[ -f $source_dir/$file ]] || { echo "Missing project file $file" >&2; exit 1; }
 done
 
@@ -50,17 +81,29 @@ exec 9>/run/lock/kings-lucky-draw-install.lock
 flock -n 9 || { echo 'Another KINGS Lucky Draw installation is running.' >&2; exit 1; }
 
 export DEBIAN_FRONTEND=noninteractive
+packages=(ca-certificates curl iproute2 python3-venv sqlite3)
+if ! $existing_proxy; then packages+=(nginx certbot); fi
 apt-get update
-apt-get install -y ca-certificates certbot curl nginx python3-venv sqlite3
+apt-get install -y "${packages[@]}"
 
-if [[ -e $enabled || -L $enabled ]]; then
+if ! $existing_proxy && [[ -e $enabled || -L $enabled ]]; then
     [[ -L $enabled && $(readlink -f -- "$enabled") == "$site" ]] || {
         echo "Cannot manage the existing Nginx site at $enabled." >&2
         exit 1
     }
 fi
 
-install -d -o root -g root -m 0755 "$app_dir" "$acme_root"
+listeners=$(ss -H -ltnp "sport = :$port")
+if [[ -n $listeners ]]; then
+    service_pid=$(systemctl show -p MainPID --value "$service" || true)
+    if [[ ! $service_pid =~ ^[1-9][0-9]*$ || $listeners != *"pid=$service_pid,"* ]]; then
+        printf 'Port %s is already in use. Stop the old app before running this command again.\n' "$port" >&2
+        exit 1
+    fi
+fi
+
+install -d -o root -g root -m 0755 "$app_dir"
+if ! $existing_proxy; then install -d -o root -g root -m 0755 "$acme_root"; fi
 if ! id -u kingsdraw >/dev/null 2>&1; then
     useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin kingsdraw
 fi
@@ -85,7 +128,8 @@ PY
     install -o root -g root -m 0600 "$scratch/environment" "$env_file"
 fi
 
-install -o root -g root -m 0644 "$source_dir/deploy/$service" "/etc/systemd/system/$service"
+sed "s/127\.0\.0\.1:8097/$bind/" "$source_dir/deploy/$service" >"$scratch/$service"
+install -o root -g root -m 0644 "$scratch/$service" "/etc/systemd/system/$service"
 systemctl daemon-reload
 systemctl enable "$service"
 systemctl restart "$service"
@@ -100,10 +144,15 @@ wait_for_login() {
     done
     return 1
 }
-wait_for_login http://127.0.0.1:8097/admin || {
+wait_for_login "http://$probe_host:$port/admin" && wait_for_login "http://$probe_host:$port/winners" || {
     echo 'Application did not start. Run sudo journalctl -u kings-lucky-draw -n 50.' >&2
     exit 1
 }
+
+if $existing_proxy; then
+    printf '\nLucky Draw is listening on %s. Open /admin and /winners on your existing HTTPS domain.\nCredentials file: %s\n' "$bind" "$env_file"
+    exit 0
+fi
 
 enable_site() {
     local config=$1

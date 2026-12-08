@@ -12,7 +12,21 @@
 
 Live drawn staff, reserved prizes and winners are recorded in SQLite. Staff who win are excluded from later prizes. The database enforces a unique winner record per staff ID. You can use the same Excel file to load your roster before the first award. Enter and rehearse the real workflow before the party with sample data.
 
-## Install on Ubuntu with Nginx
+## Replace an app behind an existing HTTPS domain
+
+Keep the existing reverse proxy and TLS certificate. Stop the old app on port `5173` using its service manager, then run this command from the new project directory:
+
+```bash
+sudo bash deploy/install.sh --existing-proxy --bind 172.20.4.100:5173
+```
+
+Set `--bind` to the host and port the existing proxy forwards to. If it forwards to `127.0.0.1:5173`, omit `--bind`. Bind to a private IP only when the existing proxy requires it. Use the existing HTTPS domain for sign-in and verify that it forwards `/admin`, `/winners`, and `/api/` to the app. The installer checks both login pages directly on the configured address.
+
+This mode sets up the KINGS Lucky Draw systemd service, Python dependencies, and SQLite database. The same command can update this service while preserving its SQLite data and credentials. A previous Lucky Draw application can use a different data format. Keep a backup of the old app and its data before replacing it. The new database starts empty on a first install, ready for staff and prize setup.
+
+Get the generated admin and read-only viewer credentials with `sudo cat /etc/kings-lucky-draw.env`.
+
+## Install on Ubuntu with a new Nginx site
 
 Use an Ubuntu server with systemd. Point the draw hostname's public DNS at the server and allow inbound TCP ports 80 and 443 for HTTPS and Let's Encrypt validation. Use a dedicated hostname, and leave the internal port 8097 available for Gunicorn.
 
