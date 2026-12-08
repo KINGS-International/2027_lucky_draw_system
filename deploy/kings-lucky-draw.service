@@ -1,0 +1,22 @@
+[Unit]
+Description=KINGS Lucky Draw
+After=network.target
+
+[Service]
+User=kingsdraw
+Group=kingsdraw
+WorkingDirectory=/opt/kings-lucky-draw
+EnvironmentFile=/etc/kings-lucky-draw.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/kings-lucky-draw/.venv/bin/gunicorn --bind 127.0.0.1:8097 --workers 2 --threads 2 --timeout 30 wsgi:application
+Restart=on-failure
+StateDirectory=kings-lucky-draw
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
