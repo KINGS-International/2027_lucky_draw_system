@@ -1,6 +1,7 @@
 """KINGS Lucky Draw. Serve the WSGI application behind HTTPS."""
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -78,9 +79,12 @@ ORDER BY w.draw_no
 """
 RANDOM = secrets.SystemRandom()
 SESSION_COOKIE = "__Host-kings_session"
+LAN_SESSION_COOKIE = "kings_lan_session"
 SESSION_LIFETIME = 12 * 60 * 60
+LAN_SESSION_LIFETIME = 8 * 60 * 60
 LOGIN_WINDOW = 15 * 60
 OPERATOR_NAME = re.compile(r"[a-z0-9._-]{3,48}")
+LAN_NETWORKS = tuple(ipaddress.IPv4Network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
 class DrawError(Exception):
@@ -277,20 +281,35 @@ def password_hash(password, salt):
     return hashlib.pbkdf2_hmac("sha256", encode_password(password), salt, 600_000)
 
 
-def session_hash(raw):
+def is_lan_ip(value):
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ipaddress.AddressValueError:
+        return False
+    return any(address in network for network in LAN_NETWORKS)
+
+
+def token_digest(token, lan):
+    value = ("lan:" if lan else "") + token
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def session_hash(raw, lan):
     cookie = SimpleCookie()
     try:
         cookie.load(raw)
     except CookieError:
         return None
-    token = cookie.get(SESSION_COOKIE)
+    token = cookie.get(LAN_SESSION_COOKIE if lan else SESSION_COOKIE)
     if not token or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token.value):
         return None
-    return hashlib.sha256(token.value.encode()).hexdigest()
+    return token_digest(token.value, lan)
 
 
-def session_cookie(token, age):
-    return ("Set-Cookie", f"{SESSION_COOKIE}={token}; Path=/; Max-Age={age}; Secure; HttpOnly; SameSite=Strict")
+def session_cookie(token, age, lan):
+    name = LAN_SESSION_COOKIE if lan else SESSION_COOKIE
+    secure = "" if lan else "; Secure"
+    return ("Set-Cookie", f"{name}={token}; Path=/; Max-Age={age}{secure}; HttpOnly; SameSite=Strict")
 
 
 def limit_login(db, username, address, now):
@@ -335,10 +354,14 @@ def manage_operators(db, data, admin_user):
         raise DrawError("Choose an account action.")
 
 
-def create_application(db_path, admin_password, admin_user="admin"):
+def create_application(db_path, admin_password, admin_user="admin", lan_http_host=""):
     if not admin_password or len(admin_password) < 16 or not admin_user or ":" in admin_user:
         raise ValueError("Set a valid admin user and password.")
     admin_secret = encode_password(admin_password)
+    if lan_http_host:
+        address, _, port = lan_http_host.partition(":")
+        if not is_lan_ip(address) or not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535:
+            raise ValueError("KINGS_LAN_HTTP_HOST must be a private IPv4 address and port.")
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(db_path)) as db, db:
@@ -372,6 +395,7 @@ def create_application(db_path, admin_password, admin_user="admin"):
     admin_page = admin_page.replace(marker,b"const hosted = true;")
     winners_page = (ROOT / "winners.html").read_bytes()
     login_page = (ROOT / "login.html").read_bytes()
+    lan_login_page = login_page.replace(b'data-lan-http=""',b'data-lan-http="enabled"')
 
     def application(environ, start_response):
         def send(status, body, content_type="text/plain; charset=utf-8", headers=()):
@@ -405,10 +429,15 @@ def create_application(db_path, admin_password, admin_user="admin"):
 
         method = environ["REQUEST_METHOD"]
         route = environ.get("PATH_INFO","")
+        lan = bool(lan_http_host and environ.get("HTTP_HOST") == lan_http_host
+                   and environ.get("wsgi.url_scheme") == "http"
+                   and not environ.get("HTTP_X_FORWARDED_PROTO")
+                   and is_lan_ip(environ.get("REMOTE_ADDR","")))
         if route == "/":
             return send("302 Found","",headers=[("Location","/winners")])
         if method == "GET" and route in ("/login", "/winners"):
-            return send("200 OK",login_page if route == "/login" else winners_page,"text/html; charset=utf-8",
+            page = (lan_login_page if lan else login_page) if route == "/login" else winners_page
+            return send("200 OK",page,"text/html; charset=utf-8",
                         headers=[("X-Robots-Tag","noindex")])
 
         try:
@@ -422,6 +451,7 @@ def create_application(db_path, admin_password, admin_user="admin"):
                     prizes = [{"name":prize["name"],"remaining":1} for prize in remaining_awards(draw)]
                     return jsonify({"winners":winners,"prizes":prizes},headers=[("X-Robots-Tag","noindex")])
                 now = int(time.time())
+                token_hash = session_hash(environ.get("HTTP_COOKIE",""), lan)
                 if method == "POST" and route == "/api/login":
                     data = json_input(4096)
                     username, password = data.get("username"), data.get("password")
@@ -441,12 +471,12 @@ def create_application(db_path, admin_password, admin_user="admin"):
                     if not role:
                         raise DrawError("Incorrect username or password.", "401 Unauthorized")
                     token = secrets.token_urlsafe(32)
-                    db.execute("DELETE FROM sessions WHERE expires<=? OR token_hash=?", (now, session_hash(environ.get("HTTP_COOKIE",""))))
+                    lifetime = LAN_SESSION_LIFETIME if lan else SESSION_LIFETIME
+                    db.execute("DELETE FROM sessions WHERE expires<=? OR token_hash=?", (now, token_hash))
                     db.execute("INSERT INTO sessions VALUES (?,?,?,?)",
-                               (hashlib.sha256(token.encode()).hexdigest(), username, role, now+SESSION_LIFETIME))
-                    return jsonify({"ok":True},headers=[session_cookie(token,SESSION_LIFETIME)])
+                               (token_digest(token,lan), username, role, now+lifetime))
+                    return jsonify({"ok":True},headers=[session_cookie(token,lifetime,lan)])
 
-                token_hash = session_hash(environ.get("HTTP_COOKIE",""))
                 account = db.execute("""SELECT username,role FROM sessions s WHERE token_hash=? AND expires>?
                     AND ((role='admin' AND username=?) OR
                          (role='operator' AND EXISTS(SELECT 1 FROM operators o WHERE o.username=s.username AND o.enabled)))""",
@@ -464,7 +494,7 @@ def create_application(db_path, admin_password, admin_user="admin"):
                 if method == "POST" and route == "/api/logout":
                     json_input(4096)
                     db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
-                    return jsonify({"ok":True},headers=[session_cookie("",0)])
+                    return jsonify({"ok":True},headers=[session_cookie("",0,lan)])
                 if route == "/api/users" and method in ("GET","POST"):
                     if account["role"] != "admin":
                         raise DrawError("An administrator account is required.", "403 Forbidden")
@@ -502,6 +532,7 @@ def from_environment():
         os.environ.get("KINGS_DB", "/var/lib/kings-lucky-draw/draw.sqlite3"),
         os.environ["KINGS_ADMIN_PASSWORD"],
         os.environ.get("KINGS_ADMIN_USER","admin"),
+        os.environ.get("KINGS_LAN_HTTP_HOST",""),
     )
 
 

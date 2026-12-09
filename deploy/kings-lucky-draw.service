@@ -7,6 +7,7 @@ User=kingsdraw
 Group=kingsdraw
 WorkingDirectory=/opt/kings-lucky-draw
 EnvironmentFile=/etc/kings-lucky-draw.env
+EnvironmentFile=-/etc/kings-lucky-draw-lan.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/kings-lucky-draw/.venv/bin/gunicorn --bind 127.0.0.1:8097 --workers 2 --threads 2 --timeout 30 wsgi:application
 Restart=on-failure

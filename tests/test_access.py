@@ -17,7 +17,7 @@ class AccessTest(unittest.TestCase):
         self.db = Path(folder.name) / "draw.sqlite3"
         self.app = create_application(self.db, self.admin_password)
 
-    def request(self, path, data=None, cookie="", csrf=True):
+    def request(self, path, data=None, cookie="", csrf=True, **transport):
         payload = b"" if data is None else json.dumps(data).encode()
         environ = {
             "REQUEST_METHOD": "GET" if data is None else "POST",
@@ -27,6 +27,7 @@ class AccessTest(unittest.TestCase):
             "HTTP_COOKIE": cookie,
             "REMOTE_ADDR": "127.0.0.1",
             "wsgi.input": BytesIO(payload),
+            **transport,
         }
         if csrf:
             environ["HTTP_X_KINGS_DRAW"] = "1"
@@ -90,6 +91,37 @@ class AccessTest(unittest.TestCase):
         status, _, body = self.request("/api/reset", {"revision":5,"password":self.admin_password}, admin)
         self.assertEqual(status, 200, body)
         self.assertEqual(self.request("/api/winners")[2], {"winners":[],"prizes":[]})
+
+    def test_lan_http_sign_in_is_opt_in_and_scoped(self):
+        host = "172.20.4.100:5173"
+        transport = {"HTTP_HOST":host,"REMOTE_ADDR":"172.20.4.50","wsgi.url_scheme":"http"}
+        marker = b'data-lan-http="enabled"'
+        self.assertNotIn(marker, self.request("/login", **transport)[2])
+        self.app = create_application(self.db, self.admin_password, lan_http_host=host)
+        self.assertIn(marker, self.request("/login", **transport)[2])
+        for changed in (
+            {"HTTP_HOST":"draw.example.org"},
+            {"REMOTE_ADDR":"203.0.113.1"},
+            {"HTTP_X_FORWARDED_PROTO":"https"},
+            {"wsgi.url_scheme":"https"},
+        ):
+            self.assertNotIn(marker, self.request("/login", **(transport | changed))[2])
+        body = {"username":"admin","password":self.admin_password}
+        status, headers, _ = self.request("/api/login", body, **transport)
+        self.assertEqual(status, 200)
+        cookie = headers["Set-Cookie"]
+        self.assertTrue(cookie.startswith("kings_lan_session="))
+        self.assertNotIn("; Secure", cookie)
+        self.assertIn("; HttpOnly; SameSite=Strict", cookie)
+        session = cookie.split(";", 1)[0]
+        self.assertEqual(self.request("/api/state", cookie=session, **transport)[0], 200)
+        forged = session.replace("kings_lan_session=", "__Host-kings_session=", 1)
+        self.assertEqual(self.request("/api/state", cookie=forged)[0], 401)
+        self.assertEqual(self.request("/api/state", cookie=session, **(transport | {"REMOTE_ADDR":"203.0.113.1"}))[0], 401)
+        secure = self.sign_in("admin", self.admin_password)
+        self.assertEqual(self.request("/api/state", cookie=secure, **transport)[0], 401)
+        self.assertEqual(self.request("/api/logout", {}, session, **transport)[0], 200)
+        self.assertEqual(self.request("/api/state", cookie=session, **transport)[0], 401)
 
 
 if __name__ == "__main__":

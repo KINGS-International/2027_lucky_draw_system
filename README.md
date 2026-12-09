@@ -26,6 +26,14 @@ This mode sets up the KINGS Lucky Draw systemd service, Python dependencies, and
 
 Get the administrator credentials with `sudo grep '^KINGS_ADMIN_' /etc/kings-lucky-draw.env`.
 
+For a private LAN without HTTPS, explicitly enable HTTP sign-in on the private IP and port:
+
+```bash
+sudo bash deploy/install.sh --existing-proxy --bind 172.20.4.100:5173 --allow-lan-http
+```
+
+Open `http://172.20.4.100:5173/admin` from the private network. Each operator signs in with their own account. HTTP does not encrypt credentials or session cookies in transit. Use dedicated Lucky Draw passwords on the trusted event network. Keep the flag on subsequent installs while LAN sign-in is needed. Rerun without the flag to turn it off.
+
 ## Install on Ubuntu with a new Nginx site
 
 Use an Ubuntu server with systemd. Point the draw hostname's public DNS at the server and allow inbound TCP ports 80 and 443 for HTTPS and Let's Encrypt validation. Use a dedicated hostname, and leave the internal port 8097 available for Gunicorn.

@@ -27,7 +27,7 @@ a{color:#f2d69c;text-underline-offset:.22em}
 <main>
   <p class="brand">KINGS Glittering Night</p>
   <h1>Sign in</h1>
-  <form id="loginForm" method="post" action="/api/login">
+  <form id="loginForm" method="post" action="/api/login" data-lan-http="">
     <label for="username">Username<input id="username" name="username" autocomplete="username" maxlength="128" required></label>
     <label for="password">Password</label>
     <div class="password-row">
@@ -43,7 +43,10 @@ a{color:#f2d69c;text-underline-offset:.22em}
 'use strict';
 const $ = id => document.getElementById(id);
 const secure = location.protocol === 'https:' || ['127.0.0.1','localhost','[::1]'].includes(location.hostname);
-if (!secure) {
+const lanHttp = $('loginForm').dataset.lanHttp === 'enabled';
+if (lanHttp) {
+  $('feedback').textContent = 'Local network sign-in uses unencrypted HTTP. Use a Lucky Draw-only password.';
+} else if (!secure) {
   $('feedback').textContent = 'Open the event’s HTTPS address to sign in.';
   for (const field of $('loginForm').elements) field.disabled = true;
 }
@@ -55,7 +58,7 @@ $('toggle').onclick = event => {
 };
 $('loginForm').onsubmit = async event => {
   event.preventDefault();
-  if (!secure) return;
+  if (!secure && !lanHttp) return;
   $('signIn').disabled = true;
   $('feedback').textContent = 'Signing in…';
   try {

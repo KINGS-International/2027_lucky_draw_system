@@ -5,6 +5,7 @@ usage() {
     cat <<'USAGE'
 Usage:
   sudo bash deploy/install.sh --existing-proxy [--bind 127.0.0.1:5173]
+  sudo bash deploy/install.sh --existing-proxy --bind 172.20.4.100:5173 --allow-lan-http
   sudo bash deploy/install.sh --domain draw.example.com --email it@example.com
 USAGE
 }
@@ -18,12 +19,12 @@ domain=''
 email=''
 bind=''
 existing_proxy=false
+allow_lan_http=false
 while (( $# )); do
-    if [[ $1 == --existing-proxy ]]; then
-        existing_proxy=true
-        shift
-        continue
-    fi
+    case "$1" in
+        --existing-proxy) existing_proxy=true; shift; continue ;;
+        --allow-lan-http) allow_lan_http=true; shift; continue ;;
+    esac
     if (( $# < 2 )); then usage >&2; exit 2; fi
     case "$1" in
         --domain) domain=$2 ;;
@@ -53,6 +54,12 @@ elif [[ -n $bind || ! $domain =~ ^($label\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ||
     exit 2
 else
     bind=127.0.0.1:8097
+fi
+if $allow_lan_http; then
+    if ! $existing_proxy || [[ ! $bind =~ ^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.) ]]; then
+        echo 'LAN HTTP sign-in requires --existing-proxy and a private IPv4 --bind address.' >&2
+        exit 2
+    fi
 fi
 if (( EUID != 0 )) || [[ ! -d /run/systemd/system ]] || ! command -v apt-get >/dev/null; then
     echo 'Run as root on an Ubuntu server with systemd and APT.' >&2
@@ -126,6 +133,11 @@ PY
     install -o root -g root -m 0600 "$scratch/environment" "$env_file"
 fi
 
+lan_http_host=''
+if $allow_lan_http; then lan_http_host=$bind; fi
+printf 'KINGS_LAN_HTTP_HOST=%s\n' "$lan_http_host" >"$scratch/lan-environment"
+install -o root -g root -m 0644 "$scratch/lan-environment" /etc/kings-lucky-draw-lan.env
+
 sed "s/127\.0\.0\.1:8097/$bind/" "$source_dir/deploy/$service" >"$scratch/$service"
 install -o root -g root -m 0644 "$scratch/$service" "/etc/systemd/system/$service"
 systemctl daemon-reload
@@ -151,7 +163,12 @@ wait_for_page 303 "http://$probe_host:$port/admin" &&
 }
 
 if $existing_proxy; then
-    printf '\nLucky Draw is listening on %s. Open /admin and /winners on your existing HTTPS domain.\nCredentials file: %s\n' "$bind" "$env_file"
+    printf '\nLucky Draw is listening on %s.\nCredentials file: %s\n' "$bind" "$env_file"
+    if $allow_lan_http; then
+        printf 'LAN sign-in: http://%s/admin\nWinners: http://%s/winners\n' "$bind" "$bind"
+    else
+        printf 'Open /admin and /winners on your existing HTTPS domain.\n'
+    fi
     exit 0
 fi
 
