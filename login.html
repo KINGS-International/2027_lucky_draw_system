@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · KINGS Lucky Draw</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 5%,#293b67,#101b38 46%,#070c1d 85%);color:#fff1d6;font:16px/1.5 system-ui,sans-serif}
+main{width:min(100%,440px);padding:clamp(23px,6vw,42px);border:1px solid #a28655;border-radius:18px;background:#111c34;box-shadow:0 22px 90px #040713ac}
+.brand{margin:0 0 16px;color:#f2ce86;font-size:.75rem;font-weight:750;letter-spacing:.18em;text-transform:uppercase}
+h1{margin:0;color:#fff2d8;font:normal clamp(2rem,7vw,3.2rem)/1.06 Georgia,serif}
+form{display:grid;gap:13px;margin-top:22px}
+label{display:grid;gap:5px}
+input,button{font:inherit}
+input{width:100%;padding:11px 12px;border:1px solid #72809e;border-radius:8px;background:#0b1428;color:#fff4e5}
+button{cursor:pointer;border-radius:8px;border:1px solid #e8c174;padding:11px 14px;background:#f0cd87;color:#211807;font-weight:700}
+button[type=submit]{width:100%;margin-top:4px}
+button:disabled{opacity:.65;cursor:wait}
+.password-row{display:flex;gap:8px}.password-row button{background:transparent;color:#f2d69c;min-width:70px}
+:focus-visible{outline:3px solid #ffe08c;outline-offset:3px}
+#feedback{min-height:1.5em;margin:0;color:#ffcbad;font-size:.9rem}
+a{color:#f2d69c;text-underline-offset:.22em}
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">KINGS Glittering Night</p>
+  <h1>Sign in</h1>
+  <form id="loginForm" method="post" action="/api/login">
+    <label for="username">Username<input id="username" name="username" autocomplete="username" maxlength="128" required></label>
+    <label for="password">Password</label>
+    <div class="password-row">
+      <input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+      <button id="toggle" type="button" aria-pressed="false" aria-controls="password">Show</button>
+    </div>
+    <button id="signIn" type="submit">Sign in</button>
+    <p id="feedback" role="status"></p>
+  </form>
+  <a href="/winners">Open Winners Dashboard →</a>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const secure = location.protocol === 'https:' || ['127.0.0.1','localhost','[::1]'].includes(location.hostname);
+if (!secure) {
+  $('feedback').textContent = 'Open the event’s HTTPS address to sign in.';
+  for (const field of $('loginForm').elements) field.disabled = true;
+}
+$('toggle').onclick = event => {
+  const visible = $('password').type === 'password';
+  $('password').type = visible ? 'text' : 'password';
+  event.currentTarget.textContent = visible ? 'Hide' : 'Show';
+  event.currentTarget.setAttribute('aria-pressed',String(visible));
+};
+$('loginForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!secure) return;
+  $('signIn').disabled = true;
+  $('feedback').textContent = 'Signing in…';
+  try {
+    const response = await fetch('/api/login',{
+      method:'POST',headers:{'Content-Type':'application/json','X-Kings-Draw':'1'},
+      body:JSON.stringify({username:$('username').value,password:$('password').value})
+    });
+    const reply = await response.json();
+    if (!response.ok) throw new Error(reply.error || 'Could not sign in.');
+    location.replace('/admin');
+  } catch (error) {
+    $('feedback').textContent = error instanceof TypeError ? 'Could not connect. Try again.' : error.message;
+    $('password').focus();
+  } finally {
+    $('signIn').disabled = false;
+  }
+};
+</script>
+</body>
+</html>

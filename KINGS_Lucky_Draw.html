@@ -735,6 +735,7 @@ body{background:var(--stage-navy)}
     <button class="quiet" id="setupButton" type="button">⚙ Setup</button>
     <button id="winnersButton" type="button" aria-haspopup="dialog">Winners Dashboard</button>
     <button id="presentButton" type="button">⛶ Fullscreen</button>
+    <button id="logoutButton" type="button" hidden>Sign out</button>
   </nav>
 </header>
 <main class="layout">
@@ -826,7 +827,7 @@ body{background:var(--stage-navy)}
 <dialog id="setup" aria-labelledby="setupTitle">
 <div class="dialog-head"><h2 id="setupTitle">Draw setup</h2><button id="closeSetup" type="button">Close</button></div>
 <div class="tabs" aria-label="Settings">
-  <button data-tab="staff">Staff</button><button data-tab="prizes">Prizes</button><button data-tab="stage">Stage</button><button data-tab="music">Music</button><button data-tab="backup">Backup</button>
+  <button data-tab="staff">Staff</button><button data-tab="prizes">Prizes</button><button data-tab="stage">Stage</button><button data-tab="music">Music</button><button data-tab="backup">Backup</button><button id="usersTab" data-tab="users" hidden>Users</button>
 </div>
 <div class="sections">
   <section data-section="staff">
@@ -866,11 +867,27 @@ body{background:var(--stage-navy)}
     <label class="field">Add MP3 files<input type="file" id="tracksInput" accept=".mp3,audio/mpeg" multiple disabled></label>
     <p id="playlistEmpty">Glittering Night instrumental plays until you add music.</p>
     <ol class="music-playlist" id="playlistTracks" aria-label="Spin playlist"></ol>
+    <h3>Celebration song</h3>
+    <p>Use one MP3 for both celebrations. It loops until you select Spin Prize or Continue.</p>
+    <label class="field">Choose a celebration MP3<input type="file" id="celebrationInput" accept=".mp3,audio/mpeg" disabled></label>
+    <div class="line"><p id="celebrationTrackName">Built-in fanfare</p><button id="removeCelebration" type="button" hidden>Remove song</button></div>
     <div class="line">
       <label class="field">Volume<input id="volume" type="range" min="0" max="100" value="65"></label>
       <label class="field">Spin duration<select id="duration"><option value="5">5 seconds</option><option value="8">8 seconds</option><option value="12">12 seconds</option><option value="15">15 seconds</option></select></label>
     </div>
     <label class="effect-field"><input id="showSounds" type="checkbox" checked> Countdown, heartbeat and ball sound effects</label>
+  </section>
+  <section data-section="users" hidden>
+    <h3>Draw operators</h3>
+    <p>Operators can prepare and run the draw. Only the administrator can manage users or clear the Live Event.</p>
+    <form id="operatorForm" method="post">
+      <div class="line">
+        <label class="field">Username<input id="operatorName" autocomplete="off" minlength="3" maxlength="48" required></label>
+        <label class="field">Password<input id="operatorPassword" type="password" autocomplete="new-password" minlength="16" maxlength="256" required></label>
+        <button id="createOperator" type="submit">Create operator</button>
+      </div>
+    </form>
+    <div class="list-edit" id="operatorList"></div>
   </section>
   <section data-section="backup" hidden>
     <h3>Draw records</h3><p id="backupDescription">A JSON backup contains the roster, prizes and winners for the current mode. Audio files can be added again on another computer.</p>
@@ -903,6 +920,7 @@ function mountMachine(unit) {
 mountMachine($('lotteryDrum')).id = 'drumGlobe';
 mountMachine($('prizeMachine'));
 const hosted = false; // Set by the server when serving /admin.
+const accountRole = 'offline';
 const rootKey = 'kings-glittering-night-v1';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rehearsalCampuses = ['Thuwunna', 'Golden Valley', 'Star City', 'Pun Hlaing', 'Taunggyi', 'KINGS College Bahan'];
@@ -993,6 +1011,7 @@ async function loadServerState() {
   try {
     state = await withServerTimeout(async signal => {
       const response = await fetch('/api/state',{cache:'no-store',signal});
+      if (response.status === 401) { location.replace('/login'); throw Error('Sign-in expired.'); }
       if (!response.ok) throw Error('Could not load the server draw.');
       return await response.json();
     });
@@ -1018,6 +1037,7 @@ async function writeServer(action, data = {}) {
         method:'POST',headers:{'Content-Type':'application/json','X-Kings-Draw':'1'},
         body:JSON.stringify({...data,revision}),signal
       });
+      if (response.status === 401) location.replace('/login');
       return {ok:response.ok,reply:await response.json()};
     });
     if (!ok) {
@@ -1457,6 +1477,7 @@ $('winnersButton').onclick = () => {
 $('closeWinners').onclick = () => $('winnersDialog').close();
 function render() {
   $('backupRestore').hidden = onServer();
+  $('resetButton').hidden = onServer() && accountRole !== 'admin';
   $('resetButton').disabled = busy || serverLoading || Boolean(state.pending);
   $('backupDescription').textContent = onServer() ? 'Download a JSON copy of the roster, prizes and winners.' : 'A JSON backup contains the roster, prizes and winners for the current mode. Audio files can be added again on another computer.';
   const pool = availableStaff();
@@ -1900,15 +1921,81 @@ function openSetup(tab) {
 }
 function showTab(tab) {
   $('feedback').textContent = '';
+  $('operatorForm').reset();
   $('resetForm').hidden = true;
   $('resetForm').reset();
   $('resetButton').setAttribute('aria-expanded','false');
   document.querySelectorAll('[data-tab]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tab === tab)));
   document.querySelectorAll('[data-section]').forEach(section => section.hidden = section.dataset.section !== tab);
+  if (tab === 'users' && accountRole === 'admin') loadOperators();
 }
 $('setupButton').onclick = () => openSetup('staff');
 $('closeSetup').onclick = () => $('setup').close();
+$('setup').addEventListener('close',() => $('operatorForm').reset());
 document.querySelectorAll('[data-tab]').forEach(button => button.onclick = () => showTab(button.dataset.tab));
+async function accountRequest(route, data) {
+  const response = await withServerTimeout(signal => fetch('/api/' + route,{
+    cache:'no-store',signal,
+    ...(data ? {method:'POST',headers:{'Content-Type':'application/json','X-Kings-Draw':'1'},body:JSON.stringify(data)} : {})
+  }));
+  if (response.status === 401) location.replace('/login');
+  const reply = await response.json();
+  if (!response.ok) throw new Error(reply.error || 'Could not update the account.');
+  return reply;
+}
+function renderOperators(users) {
+  const list = $('operatorList');
+  list.replaceChildren(...users.map(user => {
+    const row = element('div','edit-row');
+    const details = element('div','',user.username);
+    details.append(element('small','',user.enabled ? ' · Active' : ' · Disabled'));
+    const change = element('button','',user.enabled ? 'Disable' : 'Enable');
+    change.type = 'button';
+    change.onclick = async () => {
+      change.disabled = true;
+      try {
+        const result = await accountRequest('users',{action:user.enabled ? 'disable' : 'enable',username:user.username});
+        ++operatorRequest;
+        renderOperators(result.users);
+      } catch (error) { notify(error.message); }
+      finally { change.disabled = false; }
+    };
+    row.append(details,change);
+    return row;
+  }));
+  if (!users.length) list.append(element('p','','No operator accounts yet.'));
+}
+let operatorRequest = 0;
+async function loadOperators() {
+  const request = ++operatorRequest;
+  try {
+    const result = await accountRequest('users');
+    if (request === operatorRequest) renderOperators(result.users);
+  } catch (error) { notify(error.message); }
+}
+$('usersTab').hidden = accountRole !== 'admin';
+$('logoutButton').hidden = !hosted;
+$('logoutButton').onclick = async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try { await accountRequest('logout',{}); location.replace('/login'); }
+  catch (error) { notify(error.message); button.disabled = false; }
+};
+$('operatorForm').onsubmit = async event => {
+  event.preventDefault();
+  if (accountRole !== 'admin') return;
+  const button = $('createOperator');
+  const form = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await accountRequest('users',{action:'create',username:$('operatorName').value,password:$('operatorPassword').value});
+    ++operatorRequest;
+    renderOperators(result.users);
+    form.reset();
+    notify('Operator created.');
+  } catch (error) { notify(error.message); }
+  finally { button.disabled = false; }
+};
 
 function parseCsv(content) {
   const text = content.replace(/^\uFEFF/, '').replace(/^sep=,\r?\n/i, '');
@@ -2352,7 +2439,11 @@ $('resetForm').onsubmit = async event => {
 };
 
 const audio = new Audio();
+const celebrationAudio = new Audio();
 const playlistLimit = 4;
+const celebrationTrackId = 'celebration-track';
+let celebrationTrack;
+let celebrationUrl;
 let tracks = [];
 let trackIndex = 0;
 let playlistStarted = false;
@@ -2405,6 +2496,10 @@ function renderPlaylist() {
     row.append(element('span','',track.name),remove);
     return row;
   }));
+}
+function renderCelebrationTrack() {
+  $('celebrationTrackName').textContent = celebrationTrack?.name || 'Built-in fanfare';
+  $('removeCelebration').hidden = !celebrationTrack;
 }
 function releaseAudioFile() {
   audio.pause();
@@ -2498,6 +2593,14 @@ function playInstrumental(run, phase) {
   return resume;
 }
 function stopCelebrationMusic() {
+  celebrationAudio.onerror = null;
+  if (celebrationUrl) {
+    celebrationAudio.pause();
+    celebrationAudio.removeAttribute('src');
+    celebrationAudio.load();
+    URL.revokeObjectURL(celebrationUrl);
+    celebrationUrl = undefined;
+  }
   clearInterval(celebrationTimer);
   if (!celebrationGain) return;
   celebrationGain.disconnect();
@@ -2523,7 +2626,24 @@ function playCelebrationPercussion(output, noise, time, cymbal) {
 function playCelebrationMusic(won) {
   stopDrawMusic();
   stopCelebrationMusic();
-  if (!audioSettings.volume || !context || context.state === 'closed') return;
+  if (!audioSettings.volume) return;
+  if (!celebrationTrack) { playCelebrationFanfare(won); return; }
+  const url = URL.createObjectURL(celebrationTrack.file);
+  celebrationUrl = url;
+  celebrationAudio.loop = true;
+  celebrationAudio.volume = audioSettings.volume / 100;
+  function fallback() {
+    if (celebrationUrl !== url) return;
+    stopCelebrationMusic();
+    notify('The celebration MP3 could not play. Using the built-in fanfare.');
+    playCelebrationFanfare(won);
+  }
+  celebrationAudio.onerror = fallback;
+  celebrationAudio.src = url;
+  celebrationAudio.play().catch(fallback);
+}
+function playCelebrationFanfare(won) {
+  if (!context || context.state === 'closed') return;
   const output = context.createGain();
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = -12;
@@ -2631,6 +2751,7 @@ function startDrawMusic(phase) {
 $('volume').oninput = event => {
   audioSettings.volume = Number(event.currentTarget.value);
   audio.volume = audioSettings.volume / 100;
+  celebrationAudio.volume = audio.volume;
 };
 $('volume').onchange = saveAudio;
 $('showSounds').onchange = event => { audioSettings.effects = event.currentTarget.checked; saveAudio(); };
@@ -2653,6 +2774,35 @@ $('tracksInput').onchange = async event => {
     notify('Playlist saved · ' + tracks.length + ' / ' + playlistLimit + ' tracks.' +
       (files.length > space ? ' Only the first ' + space + ' new tracks fit.' : ''));
   } catch { notify('Songs are available for this session. The browser could not save them for reopening.'); }
+};
+$('celebrationInput').onchange = async event => {
+  const input = event.currentTarget;
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  if (!/\.mp3$/i.test(file.name) && file.type !== 'audio/mpeg') {
+    notify('Choose an MP3 file for the celebration.');
+    return;
+  }
+  input.disabled = $('removeCelebration').disabled = true;
+  try {
+    const track = {id:celebrationTrackId,name:file.name,file};
+    await musicStore('readwrite',store => store.put(track));
+    celebrationTrack = track;
+    renderCelebrationTrack();
+    notify('Celebration song saved for this browser.');
+  } catch { notify('This browser could not save the celebration MP3.'); }
+  finally { input.disabled = $('removeCelebration').disabled = false; }
+};
+$('removeCelebration').onclick = async () => {
+  $('celebrationInput').disabled = $('removeCelebration').disabled = true;
+  try {
+    await musicStore('readwrite',store => store.delete(celebrationTrackId));
+    celebrationTrack = undefined;
+    renderCelebrationTrack();
+    notify('Restored the built-in celebration fanfare.');
+  } catch { notify('This browser could not remove the celebration MP3.'); }
+  finally { $('celebrationInput').disabled = $('removeCelebration').disabled = false; }
 };
 async function removePlaylistTrack(track) {
   const current = tracks[trackIndex];
@@ -2876,11 +3026,14 @@ else if (onServer()) loadServerState();
 else render();
 let playlistLoaded = false;
 const musicReady = musicStore('readonly',store => store.getAll()).then(saved => {
-  tracks = saved.sort((a,b) => (a.order || 0) - (b.order || 0));
+  celebrationTrack = saved.find(track => track.id === celebrationTrackId);
+  tracks = saved.filter(track => track.id !== celebrationTrackId).sort((a,b) => (a.order || 0) - (b.order || 0));
 }).catch(() => {}).finally(() => {
   playlistLoaded = true;
   $('tracksInput').disabled = false;
+  $('celebrationInput').disabled = false;
   renderPlaylist();
+  renderCelebrationTrack();
 });
 </script>
 </body>

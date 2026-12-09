@@ -1,5 +1,3 @@
 KINGS_DB=/var/lib/kings-lucky-draw/draw.sqlite3
 KINGS_ADMIN_USER=admin
 KINGS_ADMIN_PASSWORD=
-KINGS_VIEWER_USER=viewer
-KINGS_VIEWER_PASSWORD=

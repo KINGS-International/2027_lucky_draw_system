@@ -71,7 +71,7 @@ probe_host=${bind%:*}
 port=${bind##*:}
 if [[ $probe_host == 0.0.0.0 ]]; then probe_host=127.0.0.1; fi
 
-files=(app.py wsgi.py KINGS_Lucky_Draw.html winners.html requirements.txt deploy/kings-lucky-draw.service)
+files=(app.py wsgi.py KINGS_Lucky_Draw.html login.html winners.html requirements.txt deploy/kings-lucky-draw.service)
 if ! $existing_proxy; then files+=(deploy/nginx.conf); fi
 for file in "${files[@]}"; do
     [[ -f $source_dir/$file ]] || { echo "Missing project file $file" >&2; exit 1; }
@@ -107,7 +107,7 @@ if ! $existing_proxy; then install -d -o root -g root -m 0755 "$acme_root"; fi
 if ! id -u kingsdraw >/dev/null 2>&1; then
     useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin kingsdraw
 fi
-install -o root -g root -m 0644 "$source_dir"/{app.py,wsgi.py,KINGS_Lucky_Draw.html,winners.html,requirements.txt} "$app_dir/"
+install -o root -g root -m 0644 "$source_dir"/{app.py,wsgi.py,KINGS_Lucky_Draw.html,login.html,winners.html,requirements.txt} "$app_dir/"
 if [[ ! -x $app_dir/.venv/bin/python ]]; then
     python3 -m venv "$app_dir/.venv"
 fi
@@ -122,8 +122,6 @@ import secrets
 print("KINGS_DB=/var/lib/kings-lucky-draw/draw.sqlite3")
 print("KINGS_ADMIN_USER=admin")
 print(f"KINGS_ADMIN_PASSWORD={secrets.token_urlsafe(32)}")
-print("KINGS_VIEWER_USER=viewer")
-print(f"KINGS_VIEWER_PASSWORD={secrets.token_urlsafe(32)}")
 PY
     install -o root -g root -m 0600 "$scratch/environment" "$env_file"
 fi
@@ -135,16 +133,19 @@ systemctl enable "$service"
 systemctl restart "$service"
 
 # An unauthenticated response confirms Gunicorn loaded the application and its SQLite schema.
-wait_for_login() {
-    local status
+wait_for_page() {
+    local expected=$1 status
+    shift
     for (( attempt = 0; attempt < 20; attempt++ )); do
         status=$(curl --noproxy '*' --max-time 2 --silent --output /dev/null --write-out '%{http_code}' "$@") || status=''
-        [[ $status == 401 ]] && return 0
+        [[ $status == "$expected" ]] && return 0
         sleep 1
     done
     return 1
 }
-wait_for_login "http://$probe_host:$port/admin" && wait_for_login "http://$probe_host:$port/winners" || {
+wait_for_page 303 "http://$probe_host:$port/admin" &&
+    wait_for_page 200 "http://$probe_host:$port/login" &&
+    wait_for_page 200 "http://$probe_host:$port/winners" || {
     echo 'Application did not start. Run sudo journalctl -u kings-lucky-draw -n 50.' >&2
     exit 1
 }
@@ -205,8 +206,9 @@ HOOK
 install -m 0755 "$scratch/nginx-renewal" /etc/letsencrypt/renewal-hooks/deploy/kings-lucky-draw-nginx
 systemctl enable --now certbot.timer
 
-wait_for_login --resolve "$domain:443:127.0.0.1" "https://$domain/admin" &&
-    wait_for_login --resolve "$domain:443:127.0.0.1" "https://$domain/winners" || {
+wait_for_page 303 --resolve "$domain:443:127.0.0.1" "https://$domain/admin" &&
+    wait_for_page 200 --resolve "$domain:443:127.0.0.1" "https://$domain/login" &&
+    wait_for_page 200 --resolve "$domain:443:127.0.0.1" "https://$domain/winners" || {
     echo 'HTTPS login check failed. Check Nginx, the certificate and the service logs.' >&2
     exit 1
 }

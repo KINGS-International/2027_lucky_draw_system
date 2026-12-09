@@ -1,15 +1,17 @@
 """KINGS Lucky Draw. Serve the WSGI application behind HTTPS."""
-import base64
-import binascii
+import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
+import time
 import unicodedata
 from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone
+from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -20,6 +22,23 @@ CREATE TABLE IF NOT EXISTS draw (
     pending TEXT
 );
 INSERT OR IGNORE INTO draw VALUES (1, 0, NULL);
+CREATE TABLE IF NOT EXISTS operators (
+    username TEXT PRIMARY KEY,
+    salt BLOB NOT NULL,
+    password_hash BLOB NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    role TEXT NOT NULL,
+    expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS login_attempts (
+    key TEXT PRIMARY KEY,
+    window INTEGER NOT NULL,
+    attempts INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS staff (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -58,6 +77,10 @@ FROM winners w JOIN staff s ON s.id=w.staff_id JOIN prizes p ON p.id=w.prize_id
 ORDER BY w.draw_no
 """
 RANDOM = secrets.SystemRandom()
+SESSION_COOKIE = "__Host-kings_session"
+SESSION_LIFETIME = 12 * 60 * 60
+LOGIN_WINDOW = 15 * 60
+OPERATOR_NAME = re.compile(r"[a-z0-9._-]{3,48}")
 
 
 class DrawError(Exception):
@@ -246,31 +269,76 @@ def update(db, action, data):
     return snapshot(db)
 
 
-def role_for(raw, credentials):
+def encode_password(value):
+    return value.encode("utf-8", errors="surrogatepass")
+
+
+def password_hash(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", encode_password(password), salt, 600_000)
+
+
+def session_hash(raw):
+    cookie = SimpleCookie()
     try:
-        scheme, encoded = raw.split(" ", 1)
-        if scheme.lower() != "basic":
-            return None
-        candidate = base64.b64decode(encoded, validate=True)
-    except (ValueError, binascii.Error):
+        cookie.load(raw)
+    except CookieError:
         return None
-    for role, expected in credentials.items():
-        if hmac.compare_digest(candidate, expected):
-            return role
-    return None
+    token = cookie.get(SESSION_COOKIE)
+    if not token or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token.value):
+        return None
+    return hashlib.sha256(token.value.encode()).hexdigest()
 
 
-def create_application(db_path, admin_password, viewer_password=None, admin_user="admin", viewer_user="viewer"):
-    for password in filter(None, (admin_password, viewer_password)):
-        if len(password) < 16:
-            raise ValueError("Use passwords of at least 16 characters.")
-    if not admin_password or not admin_user or ":" in admin_user or not viewer_user or ":" in viewer_user:
+def session_cookie(token, age):
+    return ("Set-Cookie", f"{SESSION_COOKIE}={token}; Path=/; Max-Age={age}; Secure; HttpOnly; SameSite=Strict")
+
+
+def limit_login(db, username, address, now):
+    window = now // LOGIN_WINDOW
+    db.execute("BEGIN IMMEDIATE")
+    db.execute("DELETE FROM login_attempts WHERE window < ?", (window,))
+    keys = ((f"client:{address[:64]}", 60), (f"user:{username}", 8))
+    for key, limit in keys:
+        row = db.execute("SELECT attempts FROM login_attempts WHERE key=?", (key,)).fetchone()
+        if row and row["attempts"] >= limit:
+            raise DrawError("Too many sign-in attempts. Try again in a few minutes.", "429 Too Many Requests")
+    db.executemany("""INSERT INTO login_attempts VALUES (?,?,1)
+                      ON CONFLICT(key) DO UPDATE SET attempts=attempts+1""",
+                   [(key, window) for key, _ in keys])
+    db.commit()
+
+
+def manage_operators(db, data, admin_user):
+    username = data.get("username")
+    if not isinstance(username, str) or not OPERATOR_NAME.fullmatch(username.strip().lower()):
+        raise DrawError("Use 3 to 48 letters, numbers, dots, underscores or hyphens for the username.")
+    username = username.strip().lower()
+    if username == admin_user.casefold():
+        raise DrawError("That username is reserved for the administrator.", "409 Conflict")
+    action = data.get("action")
+    if action == "create":
+        password = data.get("password")
+        if not isinstance(password, str) or not 16 <= len(password) <= 256:
+            raise DrawError("Use a password of 16 to 256 characters.")
+        salt = secrets.token_bytes(16)
+        created = db.execute("INSERT OR IGNORE INTO operators (username,salt,password_hash) VALUES (?,?,?)",
+                             (username, salt, password_hash(password, salt)))
+        if not created.rowcount:
+            raise DrawError("That username already exists.", "409 Conflict")
+    elif action in ("disable", "enable"):
+        updated = db.execute("UPDATE operators SET enabled=? WHERE username=?", (action == "enable", username))
+        if not updated.rowcount:
+            raise DrawError("That operator account does not exist.", "404 Not Found")
+        if action == "disable":
+            db.execute("DELETE FROM sessions WHERE role='operator' AND username=?", (username,))
+    else:
+        raise DrawError("Choose an account action.")
+
+
+def create_application(db_path, admin_password, admin_user="admin"):
+    if not admin_password or len(admin_password) < 16 or not admin_user or ":" in admin_user:
         raise ValueError("Set a valid admin user and password.")
-    credentials = {"admin":f"{admin_user}:{admin_password}".encode()}
-    if viewer_password:
-        if admin_user == viewer_user or admin_password == viewer_password:
-            raise ValueError("Use a separate username and password for the viewer.")
-        credentials["viewer"] = f"{viewer_user}:{viewer_password}".encode()
+    admin_secret = encode_password(admin_password)
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(db_path)) as db, db:
@@ -303,6 +371,7 @@ def create_application(db_path, admin_password, viewer_password=None, admin_user
         raise ValueError("The bundled HTML is missing its server marker.")
     admin_page = admin_page.replace(marker,b"const hosted = true;")
     winners_page = (ROOT / "winners.html").read_bytes()
+    login_page = (ROOT / "login.html").read_bytes()
 
     def application(environ, start_response):
         def send(status, body, content_type="text/plain; charset=utf-8", headers=()):
@@ -317,53 +386,101 @@ def create_application(db_path, admin_password, viewer_password=None, admin_user
             ])
             return [body]
 
-        def jsonify(data, status="200 OK"):
-            return send(status,json.dumps(data,ensure_ascii=False),"application/json; charset=utf-8")
+        def jsonify(data, status="200 OK", headers=()):
+            return send(status,json.dumps(data,ensure_ascii=False),"application/json; charset=utf-8",headers)
+
+        def json_input(limit):
+            if environ.get("HTTP_X_KINGS_DRAW") != "1" or environ.get("CONTENT_TYPE","").split(";")[0] != "application/json":
+                raise DrawError("Send the request from the KINGS Lucky Draw page.", "403 Forbidden")
+            try:
+                length = int(environ.get("CONTENT_LENGTH") or "0")
+                if not 0 < length <= limit:
+                    raise ValueError()
+                data = json.loads(environ["wsgi.input"].read(length))
+                if not isinstance(data,dict):
+                    raise ValueError()
+                return data
+            except (ValueError,UnicodeError) as exc:
+                raise DrawError("Invalid or oversized JSON request.") from exc
 
         method = environ["REQUEST_METHOD"]
         route = environ.get("PATH_INFO","")
         if route == "/":
             return send("302 Found","",headers=[("Location","/winners")])
-        role = role_for(environ.get("HTTP_AUTHORIZATION",""),credentials)
-        if not role:
-            return send("401 Unauthorized","Sign in to KINGS Lucky Draw.",headers=[("WWW-Authenticate",'Basic realm="KINGS Lucky Draw", charset="UTF-8"')])
-        if route not in ("/winners","/api/winners") and role != "admin":
-            return send("403 Forbidden","An administrator account is required.")
-        if method == "GET" and route in ("/admin","/winners"):
-            return send("200 OK",admin_page if route == "/admin" else winners_page,"text/html; charset=utf-8")
+        if method == "GET" and route in ("/login", "/winners"):
+            return send("200 OK",login_page if route == "/login" else winners_page,"text/html; charset=utf-8",
+                        headers=[("X-Robots-Tag","noindex")])
 
         try:
             with closing(connect(db_path)) as db, db:
+                if method == "GET" and route == "/api/winners":
+                    db.execute("BEGIN")
+                    winners = rows(db, """SELECT s.name, p.name AS prizeName
+                                          FROM winners w JOIN staff s ON s.id=w.staff_id
+                                          JOIN prizes p ON p.id=w.prize_id ORDER BY w.draw_no""")
+                    draw = {"winners":winners, "prizes":rows(db, "SELECT name FROM prizes ORDER BY position")}
+                    prizes = [{"name":prize["name"],"remaining":1} for prize in remaining_awards(draw)]
+                    return jsonify({"winners":winners,"prizes":prizes},headers=[("X-Robots-Tag","noindex")])
+                now = int(time.time())
+                if method == "POST" and route == "/api/login":
+                    data = json_input(4096)
+                    username, password = data.get("username"), data.get("password")
+                    if (not isinstance(username, str) or not 1 <= len(username.strip()) <= 128
+                            or not isinstance(password, str) or not 1 <= len(password) <= 256):
+                        raise DrawError("Enter your username and password.")
+                    username = username.strip().casefold()
+                    limit_login(db, username, environ.get("REMOTE_ADDR",""), now)
+                    operator = db.execute("SELECT * FROM operators WHERE username=?", (username,)).fetchone()
+                    salt = operator["salt"] if operator else bytes(16)
+                    digest = password_hash(password, salt)
+                    role = None
+                    if username == admin_user.casefold() and hmac.compare_digest(encode_password(password), admin_secret):
+                        role = "admin"
+                    elif operator and operator["enabled"] and hmac.compare_digest(digest, operator["password_hash"]):
+                        role = "operator"
+                    if not role:
+                        raise DrawError("Incorrect username or password.", "401 Unauthorized")
+                    token = secrets.token_urlsafe(32)
+                    db.execute("DELETE FROM sessions WHERE expires<=? OR token_hash=?", (now, session_hash(environ.get("HTTP_COOKIE",""))))
+                    db.execute("INSERT INTO sessions VALUES (?,?,?,?)",
+                               (hashlib.sha256(token.encode()).hexdigest(), username, role, now+SESSION_LIFETIME))
+                    return jsonify({"ok":True},headers=[session_cookie(token,SESSION_LIFETIME)])
+
+                token_hash = session_hash(environ.get("HTTP_COOKIE",""))
+                account = db.execute("""SELECT username,role FROM sessions s WHERE token_hash=? AND expires>?
+                    AND ((role='admin' AND username=?) OR
+                         (role='operator' AND EXISTS(SELECT 1 FROM operators o WHERE o.username=s.username AND o.enabled)))""",
+                                     (token_hash, now, admin_user.casefold())).fetchone()
+                if method == "GET" and route == "/admin":
+                    if not account:
+                        return send("303 See Other","",headers=[("Location","/login")])
+                    page = admin_page.replace(b"const accountRole = 'offline';", f"const accountRole = '{account['role']}';".encode())
+                    return send("200 OK",page,"text/html; charset=utf-8")
+                if not account:
+                    raise DrawError("Sign in to KINGS Lucky Draw.", "401 Unauthorized")
                 if method == "GET" and route == "/api/state":
                     db.execute("BEGIN")
                     return jsonify(snapshot(db))
-                if method == "GET" and route == "/api/winners":
-                    db.execute("BEGIN")
-                    draw = snapshot(db)
-                    winners = [
-                        {field:winner[field] for field in ("name","dept","campus","prizeName","at")}
-                        for winner in draw["winners"]
-                    ]
-                    prizes = [{"name":prize["name"],"remaining":1} for prize in remaining_awards(draw)]
-                    return jsonify({"winners":winners,"prizes":prizes})
+                if method == "POST" and route == "/api/logout":
+                    json_input(4096)
+                    db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
+                    return jsonify({"ok":True},headers=[session_cookie("",0)])
+                if route == "/api/users" and method in ("GET","POST"):
+                    if account["role"] != "admin":
+                        raise DrawError("An administrator account is required.", "403 Forbidden")
+                    if method == "POST":
+                        manage_operators(db,json_input(8192),admin_user)
+                    return jsonify({"users":rows(db,"SELECT username,enabled FROM operators ORDER BY username")})
                 action = route.removeprefix("/api/")
                 if method != "POST" or route != "/api/" + action or action not in ("staff","prizes","shortlist","prize","winner","reset"):
                     return send("404 Not Found","Page not found.")
-                if environ.get("HTTP_X_KINGS_DRAW") != "1" or environ.get("CONTENT_TYPE","").split(";")[0] != "application/json":
-                    raise DrawError("Send the request from the KINGS admin page.", "403 Forbidden")
-                try:
-                    length = int(environ.get("CONTENT_LENGTH") or "0")
-                    if not 0 < length <= 10_000_000:
-                        raise ValueError()
-                    data = json.loads(environ["wsgi.input"].read(length))
-                    if not isinstance(data,dict):
-                        raise ValueError()
-                except (ValueError,UnicodeError) as exc:
-                    raise DrawError("Invalid or oversized JSON request.") from exc
+                data = json_input(4096 if action == "reset" else 10_000_000)
                 if action == "reset":
+                    if account["role"] != "admin":
+                        raise DrawError("An administrator account is required.", "403 Forbidden")
                     password = data.get("password")
                     if (not isinstance(password, str) or len(password) > 256
-                            or not hmac.compare_digest(password.encode("utf-8", errors="surrogatepass"), admin_password.encode())):
+                            or not hmac.compare_digest(encode_password(password), admin_secret)):
                         raise DrawError("The admin password was incorrect.", "403 Forbidden")
                 changed = update(db,action,data)
             return jsonify(changed)
@@ -384,9 +501,7 @@ def from_environment():
     return create_application(
         os.environ.get("KINGS_DB", "/var/lib/kings-lucky-draw/draw.sqlite3"),
         os.environ["KINGS_ADMIN_PASSWORD"],
-        os.environ.get("KINGS_VIEWER_PASSWORD"),
         os.environ.get("KINGS_ADMIN_USER","admin"),
-        os.environ.get("KINGS_VIEWER_USER","viewer"),
     )
 
 
