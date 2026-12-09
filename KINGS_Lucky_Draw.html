@@ -448,7 +448,7 @@ body .wrap > header{height:auto;min-height:0;padding-block:clamp(4px,1dvh,10px);
 .stage-content .hint{grid-row:8;min-height:0}
 .stage-content .name-sub:empty,.stage-content .hint:empty{display:none}
 .stage.drum-show .marquee{container-type:size;place-items:center;width:min(100%,1400px)}
-.stage.drum-show .drum-unit{width:min(85cqw,98cqh,900px)}
+.stage.drum-show #lotteryDrum{width:min(85cqw,98cqh,900px)}
 .stage .stage-actions .primary{font-size:clamp(12px,2.5dvh,17px);padding:clamp(6px,1.4dvh,13px) 19px;min-width:0}
 .exit-stage{z-index:5}
 .stage .award-canvas{z-index:1}
@@ -520,17 +520,28 @@ body .wrap > header{height:auto;min-height:0;padding-block:clamp(4px,1dvh,10px);
 :is(.drum-mixing,.prize-drum-screen) .drum-track .drum-ball{
   left:50%;top:50%;animation:globe-orbit calc(var(--pace) * var(--orbit-slowdown,1)) linear var(--delay) infinite;
 }
-.staff-final-five #lotteryDrum,.prize-drum-screen{--orbit-slowdown:1.3}
+.staff-final-five #lotteryDrum{--orbit-slowdown:1.75}
 @keyframes globe-orbit{
-  from{transform:translate(-50%,-50%) rotate(var(--angle)) translateX(var(--radius)) rotate(calc(-1 * var(--angle)))}
-  to{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 360deg)) translateX(var(--radius)) rotate(calc(-1 * var(--angle) - 360deg))}
+  0%,100%{transform:translate(-50%,-50%) rotate(var(--angle)) translateX(var(--radius)) rotate(calc(-1 * var(--angle)))}
+  22%{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 138deg)) translateX(calc(var(--radius) * .38)) rotate(calc(-1 * var(--angle) - 153deg))}
+  47%{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 221deg)) translateX(calc(var(--radius) * .99)) rotate(calc(-1 * var(--angle) - 207deg))}
+  70%{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 306deg)) translateX(calc(var(--radius) * .56)) rotate(calc(-1 * var(--angle) - 321deg))}
+  86%{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 380deg)) translateX(calc(var(--radius) * .93)) rotate(calc(-1 * var(--angle) - 368deg))}
 }
 .stage .prize-drum-screen{position:absolute;inset:0;z-index:4;display:grid;place-items:center;container-type:size;background:radial-gradient(ellipse at 50% 45%,#293c58,#111b2e 54%,#080d18)}
-.prize-drum-show{width:100%;height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;justify-items:center;align-items:center;gap:clamp(3px,1.2cqh,11px);padding:clamp(7px,2.8cqh,25px) 12px}
+.prize-drum-show{position:relative;width:100%;height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;justify-items:center;align-items:center;gap:clamp(3px,1.2cqh,11px);padding:clamp(7px,2.8cqh,25px) 12px}
 .prize-drum-show h2{font:400 clamp(18px,6cqh,65px)/1 var(--serif);color:#ffe3ae}
 .prize-drum-person,.prize-drum-result{max-width:100%;overflow-wrap:anywhere;color:#ecd8b8;font-size:clamp(10px,3cqh,23px)}
 .prize-drum-result{min-height:1.3em;font-family:var(--serif);font-size:clamp(14px,4cqh,36px)}
-.prize-drum-screen .drum-unit.prize-machine{width:min(85cqw,76cqh,900px);transform:translateX(5%)}
+.prize-drum-screen .drum-unit.prize-machine{width:min(93cqw,79cqh,900px);transform:translateX(7.5%);grid-row:3;grid-column:1}
+.prize-drum-screen .prize-machine.matched-machine{
+  position:absolute;width:var(--prize-machine-width);left:var(--prize-machine-left);top:var(--prize-machine-top);
+  grid-area:auto;margin:0;transform:none
+}
+.prize-drum-result{grid-row:4;grid-column:1}
+@media(prefers-reduced-motion:reduce){
+  .prize-drum-screen .drum-track .drum-ball{left:var(--rest-x);top:var(--rest-y)}
+}
 .prize-landed #prizeDrumBalls{opacity:.23;transition:opacity .3s}
 .prize-landed #prizeDrumBalls .drum-ball{animation-play-state:paused}
 .prize-extracting .machine-intake{box-shadow:0 0 16px #ffe0a5a6,0 4px 10px #050a17a0}
@@ -666,7 +677,7 @@ body{background:var(--stage-navy)}
   text-shadow:0 4px 17px #020713a0,0 0 24px #d6ad5035;
 }
 .stage .prize-title{font-size:clamp(24px,5.8dvh,68px)}
-.stage.drum-show .drum-unit{width:min(93cqw,99cqh,900px)}
+.stage.drum-show #lotteryDrum{width:min(93cqw,99cqh,900px)}
 .stage .drum-globe{box-shadow:0 18px 58px #020513b8,0 0 30px #d6d9fc2a,inset 0 0 16px 3px #ccddf02e}
 .stage .name-sub,.stage .hint{color:#c7d0e3}
 .stage .stage-actions .primary,#awardContinue{
@@ -761,7 +772,7 @@ body{background:var(--stage-navy)}
       <div class="spin-meter" id="spinMeter" aria-hidden="true" hidden><i></i></div>
       <div class="stage-actions">
         <button class="primary" id="spinButton" type="button">✦ &nbsp; Start Draw</button>
-
+        <button class="primary" id="fillStaffButton" type="button" hidden>Load all staff now</button>
       </div>
       <p class="hint" id="stageHint"></p>
       <p role="status" id="announcement" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></p>
@@ -832,6 +843,12 @@ body{background:var(--stage-navy)}
       <label class="field">Prize name<input id="prizeName" maxlength="120" required placeholder="e.g. Grand Prize"></label>
       <button type="submit" id="addPrize">Add prize</button>
     </form>
+    <p>Import an Excel or CSV file with a <b>Prize Name</b> column. New prizes are added to the queue. Existing names are skipped.</p>
+    <div class="line">
+      <input id="prizeFile" aria-label="Import prizes from Excel or CSV" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+      <button id="prizeImport" type="button" disabled>Import prizes</button>
+      <button id="prizeTemplate" type="button">Prize CSV template</button>
+    </div>
     <div class="list-edit" id="prizeEdit"></div>
   </section>
   <section data-section="stage" hidden>
@@ -848,7 +865,7 @@ body{background:var(--stage-navy)}
     </select></label>
   </section>
   <section data-section="music" hidden>
-    <h3>Spin playlist</h3><p>Upload up to four MP3s. They play in the order below and loop automatically during both draws. Each celebration has its own music.</p>
+    <h3>Spin playlist</h3><p>Upload up to four MP3s. Each spin starts the next song from the beginning. The playlist loops during long spins, with separate music for each celebration.</p>
     <label class="field">Add MP3 files<input type="file" id="tracksInput" accept=".mp3,audio/mpeg" multiple disabled></label>
     <p id="playlistEmpty">Glittering Night instrumental plays until you add music.</p>
     <ol class="music-playlist" id="playlistTracks" aria-label="Spin playlist"></ol>
@@ -856,13 +873,20 @@ body{background:var(--stage-navy)}
       <label class="field">Volume<input id="volume" type="range" min="0" max="100" value="65"></label>
       <label class="field">Spin duration<select id="duration"><option value="5">5 seconds</option><option value="8">8 seconds</option><option value="12">12 seconds</option><option value="15">15 seconds</option></select></label>
     </div>
-    <label class="effect-field"><input id="showSounds" type="checkbox" checked> Countdown, heartbeat and celebration sound effects</label>
+    <label class="effect-field"><input id="showSounds" type="checkbox" checked> Countdown, heartbeat and ball sound effects</label>
   </section>
   <section data-section="backup" hidden>
     <h3>Draw records</h3><p id="backupDescription">A JSON backup contains the roster, prizes and winners for the current mode. Audio files can be added again on another computer.</p>
     <div class="line"><button id="backupButton">Download backup</button><label class="field" id="backupRestore">Restore backup<input type="file" id="restoreFile" accept=".json,application/json"></label></div>
 
-    <button id="resetButton" class="danger">Reset current mode</button>
+    <button id="resetButton" class="danger" type="button" aria-expanded="false">Clear event data</button>
+    <form id="resetForm" hidden>
+      <p id="resetDescription"></p>
+      <div class="line">
+        <label class="field">Password<input id="resetPassword" type="password" required maxlength="256" aria-describedby="resetDescription"></label>
+        <button class="danger" type="submit">Clear staff, prizes and winners</button>
+      </div>
+    </form>
   </section>
   <p class="feedback" id="feedback" role="status"></p>
 </div>
@@ -1098,9 +1122,9 @@ function createDrumBalls(count, container = $('drumBalls')) {
       'rest-y':50 + (restY - 50) * restScale + '%',
       size:16 + (index % 2),
       angle:Math.atan2(y - 50,x - 50) + 'rad',
-      radius:Math.hypot(x - 50,y - 50) * .79 + 'cqw',
-      pace:(Math.hypot(x - 50,y - 50) < 26 ? 3.6 : 5) + 's',
-      delay:-(performance.now() / 1000 % 18) + 's'
+      radius:Math.min(39,18 + Math.hypot(x - 50,y - 50) * .53) + 'cqw',
+      pace:(1.38 + (index % 7) * .17) + 's',
+      delay:-index * .183 + 's'
     };
     for (const [key,value] of Object.entries(properties)) ball.style.setProperty('--' + key, value);
     return ball;
@@ -1203,11 +1227,12 @@ function paintPopulation(now) {
   for (let index = 0; index < visibleCount; index++) {
     const person = population[index];
     if (foregroundIds.has(person.id)) continue;
-    const movingAngle = person.angle + (populationMoving ? time * person.speed : 0);
+    const movingAngle = person.angle + (populationMoving ? time * person.speed + Math.sin(time * 8 + person.angle) * .53 : 0);
+    const orbit = populationMoving ? person.orbit * (.72 + .28 * Math.sin(time * 7 + person.angle)) : person.orbit;
     const lift = populationMoving ? .48 : .68;
     const heightScale = populationMoving ? .44 : .26;
-    let x = width * (.5 + Math.cos(movingAngle) * person.orbit * .43);
-    let y = height * (lift + Math.sin(movingAngle) * person.orbit * heightScale);
+    let x = width * (.5 + Math.cos(movingAngle) * orbit * .43);
+    let y = height * (lift + Math.sin(movingAngle) * orbit * heightScale);
     let size = radius;
     if (populationPour && index >= populationPour.start) {
       const {start,end,at,spread,flight} = populationPour;
@@ -1247,7 +1272,7 @@ function populateDrum(pool, labels, loaded = pool.length) {
   populationPour = null;
   population = pool.map((person,index) => ({
     id:person.id, angle:index * Math.PI * (3-Math.sqrt(5)),
-    orbit:Math.sqrt((index+.5)/pool.length), speed:(index % 2 ? 1 : -1) * (1.1 + (index % 7)*.13)
+    orbit:Math.sqrt((index+.5)/pool.length), speed:(index % 2 ? 1 : -1) * (3.1 + (index % 7)*.28)
   }));
   foregroundBalls = createDrumBalls(pool.length);
   foregroundIds = updateDrumNames(foregroundBalls,pool.slice(0,Math.min(loaded,foregroundBalls.length)),labels);
@@ -1295,19 +1320,35 @@ function animateRosterPour(pool, labels, beginCountdown) {
   let index = 0;
   let groupStart;
   let lastLanded = -1;
+  let frame;
+  const fill = $('fillStaffButton');
   populateDrum(ordered,labels,0);
   stage.classList.add('pouring');
   $('stageName').hidden = true;
-  $('spinButton').textContent = 'Loading staff balls…';
+  $('spinButton').hidden = true;
+  fill.hidden = false;
   meter.hidden = false;
 
+  function finish(now) {
+    cancelAnimationFrame(frame);
+    fill.hidden = true;
+    fill.onclick = null;
+    stage.classList.remove('pouring');
+    $('stageName').hidden = false;
+    $('spinButton').hidden = false;
+    beginCountdown(now);
+  }
+  fill.onclick = () => {
+    const focused = document.activeElement === fill;
+    populateDrum(ordered,labels);
+    $('announcement').textContent = ordered.length + ' staff loaded';
+    finish(performance.now());
+    if (focused) stage.focus();
+  };
   function advance(now) {
     const group = groups[index];
     if (!group) {
-      stage.classList.remove('pouring');
-      $('stageName').hidden = false;
-      $('spinButton').textContent = 'Drawing…';
-      beginCountdown(now);
+      finish(now);
       return;
     }
     if (groupStart === undefined) {
@@ -1334,7 +1375,7 @@ function animateRosterPour(pool, labels, beginCountdown) {
       groupStart = undefined;
     }
     paintPopulation(now);
-    requestAnimationFrame(advance);
+    frame = requestAnimationFrame(advance);
   }
   advance(performance.now());
 }
@@ -1420,7 +1461,7 @@ $('winnersButton').onclick = () => {
 $('closeWinners').onclick = () => $('winnersDialog').close();
 function render() {
   $('backupRestore').hidden = onServer();
-  $('resetButton').hidden = onServer();
+  $('resetButton').disabled = busy || serverLoading || Boolean(state.pending);
   $('backupDescription').textContent = onServer() ? 'Download a JSON copy of the roster, prizes and winners.' : 'A JSON backup contains the roster, prizes and winners for the current mode. Audio files can be added again on another computer.';
   const pool = availableStaff();
   const eligible = pool.length;
@@ -1495,7 +1536,7 @@ async function spin() {
   stage.classList.add('draw-launch');
   const lighting = reducedMotion ? Promise.resolve() : new Promise(resolve => setTimeout(resolve,460));
   prepareShowSounds();
-  startDrawMusic();
+  startDrawMusic('staff');
   const recorded = onServer() ? await writeServer('shortlist') :
     await updateDraw({...state,pending:{prizeId:null,finalistIds:[pool[randomIndex(pool.length)].id],flow:2}});
   if (!recorded) {
@@ -1519,7 +1560,7 @@ async function revealWinner() {
   $('spinButton').disabled = true;
   $('winnersButton').disabled = true;
   prepareShowSounds();
-  startDrawMusic();
+  startDrawMusic('prize');
   if (!state.pending.prizeId) {
     const reserved = onServer() ? await writeServer('prize') :
       await updateDraw({...state,pending:{...state.pending,prizeId:chooseWheelPrize(options).id}});
@@ -1573,6 +1614,20 @@ function playPrizeDrum(person, target, options) {
   result.textContent = 'Mixing prize balls…';
   panel.classList.remove('prize-extracting','prize-landed');
   showStagePanel(panel);
+  const prizeMachine = $('prizeMachine');
+  const staffMachine = $('lotteryDrum');
+  function matchStaffMachine() {
+    const source = staffMachine.getBoundingClientRect();
+    const stage = panel.getBoundingClientRect();
+    prizeMachine.classList.toggle('matched-machine',source.width > 0);
+    prizeMachine.style.setProperty('--prize-machine-width',source.width + 'px');
+    prizeMachine.style.setProperty('--prize-machine-left',source.left - stage.left + 'px');
+    prizeMachine.style.setProperty('--prize-machine-top',source.top - stage.top + 'px');
+  }
+  const observer = new ResizeObserver(matchStaffMachine);
+  observer.observe(panel);
+  observer.observe($('marquee'));
+  matchStaffMachine();
   panel.focus();
   return new Promise(resolve => {
     setTimeout(() => {
@@ -1590,6 +1645,7 @@ function playPrizeDrum(person, target, options) {
         stopDrawMusic();
         showSound('drop');
         setTimeout(() => {
+          observer.disconnect();
           hideStagePanel(panel);
           resolve();
         },reducedMotion ? 450 : 1150);
@@ -1664,7 +1720,6 @@ function revealLastStaff(person, pool, labels) {
 
   function removeNext() {
     const remaining = order.length - offset;
-    if (remaining <= 5) stage.classList.add('staff-final-five');
     if (remaining === 1) {
       releaseSurvivor();
       return;
@@ -1673,7 +1728,8 @@ function revealLastStaff(person, pool, labels) {
     const outgoing = order.slice(offset,offset + count);
     offset += count;
     const left = order.length - offset;
-    const slideTime = remaining <= 5 ? 1320 : 890;
+    if (left <= 5) stage.classList.add('staff-final-five');
+    const slideTime = remaining <= 5 ? 1780 : 890;
     $('stageStatus').textContent = left + (left === 1 ? ' staff member left' : ' staff remaining');
     meter.style.setProperty('--spin-progress',String(offset / (order.length - 1)));
     if (ballMode) {
@@ -1695,10 +1751,15 @@ function revealLastStaff(person, pool, labels) {
     }
     if (left <= 3) showSound('heartbeat',left);
     else if (count === 1) showSound('drop');
-    const interval = remaining <= 5 ? (left === 1 ? 1720 : 1500) : remaining === 6 ? 700 : plan.interval;
+    const interval = left <= 5 ? (left === 1 ? 2800 : 2250) : plan.interval;
     setTimeout(removeNext,reducedMotion ? Math.min(interval,260) : interval);
   }
-  removeNext();
+  if (order.length > 5 || reducedMotion) removeNext();
+  else {
+    stage.classList.add('staff-final-five');
+    $('stageStatus').textContent = order.length + (order.length === 1 ? ' staff member left' : ' staff remaining');
+    setTimeout(removeNext,2250);
+  }
 }
 function drawAction() {
   if (!awardDialog.hidden) return;
@@ -1842,6 +1903,9 @@ function openSetup(tab) {
 }
 function showTab(tab) {
   $('feedback').textContent = '';
+  $('resetForm').hidden = true;
+  $('resetForm').reset();
+  $('resetButton').setAttribute('aria-expanded','false');
   document.querySelectorAll('[data-tab]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tab === tab)));
   document.querySelectorAll('[data-section]').forEach(section => section.hidden = section.dataset.section !== tab);
 }
@@ -1998,7 +2062,7 @@ function excelTarget(workbookPath, target) {
 function excelStrings(node) {
   return xmlNodes(node,'t').filter(part => part.parentElement?.localName !== 'rPh').map(part => part.textContent).join('');
 }
-async function parseExcelStaff(bytes) {
+async function readExcelRows(bytes) {
   const zip = openExcelZip(new Uint8Array(bytes));
   const rootRelationships = await excelXml(zip,'_rels/.rels');
   const workbookEntry = xmlNodes(rootRelationships,'Relationship').find(link => link.getAttribute('Type')?.endsWith('/officeDocument'));
@@ -2006,16 +2070,16 @@ async function parseExcelStaff(bytes) {
   const workbookPath = excelTarget('',workbookEntry.getAttribute('Target') || '');
   const workbook = await excelXml(zip,workbookPath);
   const firstSheet = xmlNodes(workbook,'sheet').find(sheet => !['hidden','veryHidden'].includes(sheet.getAttribute('state')));
-  if (!firstSheet) throw new Error('The workbook needs a visible roster worksheet.');
+  if (!firstSheet) throw new Error('The workbook needs a visible worksheet.');
   const sheetId = Array.from(firstSheet.attributes).find(attribute => attribute.localName === 'id' && attribute.namespaceURI)?.value;
   const relationshipsPath = workbookPath.replace(/([^/]+)$/,'_rels/$1.rels');
   const relationships = xmlNodes(await excelXml(zip,relationshipsPath),'Relationship');
   const link = relationships.find(item => item.getAttribute('Id') === sheetId && item.getAttribute('Type')?.endsWith('/worksheet'));
-  if (!link || !link.getAttribute('Target') || link.getAttribute('TargetMode') === 'External') throw new Error('Put the roster on the first visible Excel worksheet.');
+  if (!link || !link.getAttribute('Target') || link.getAttribute('TargetMode') === 'External') throw new Error('Put the data on the first visible Excel worksheet.');
   const sharedLink = relationships.find(item => item.getAttribute('Type')?.endsWith('/sharedStrings') && item.getAttribute('TargetMode') !== 'External');
   const shared = sharedLink ? xmlNodes(await excelXml(zip,excelTarget(workbookPath,sharedLink.getAttribute('Target') || '')),'si').map(excelStrings) : [];
   const sheet = await excelXml(zip,excelTarget(workbookPath,link.getAttribute('Target')));
-  const rows = xmlNodes(sheet,'row').map((row,index) => {
+  return xmlNodes(sheet,'row').map((row,index) => {
     const values = [];
     for (const cell of Array.from(row.children).filter(child => child.localName === 'c')) {
       const address = cell.getAttribute('r');
@@ -2028,8 +2092,62 @@ async function parseExcelStaff(bytes) {
     }
     return {values,rowNo:Number(row.getAttribute('r')) || index+1};
   });
-  return readRosterRows(rows,true);
 }
+async function parseExcelStaff(bytes) {
+  return readRosterRows(await readExcelRows(bytes),true);
+}
+async function parsePrizeFile(file) {
+  if (file.size > 10_000_000) throw new Error('Choose an Excel or CSV file smaller than 10 MB.');
+  if (!/\.(xlsx|csv)$/i.test(file.name)) throw new Error('Save the prizes as .xlsx or CSV UTF-8.');
+  const rows = /\.xlsx$/i.test(file.name) ? await readExcelRows(await file.arrayBuffer()) :
+    parseCsv(await file.text()).map((values,index) => ({values,rowNo:index+1}));
+  const [header,...records] = rows.filter(row => row.values.some(Boolean));
+  const column = header?.values.findIndex(label => ['prizename','prize','name'].includes(label.toLowerCase().replace(/[^a-z0-9]/g,''))) ?? -1;
+  if (column === -1) throw new Error('Add a Prize Name column to the first worksheet or CSV.');
+  if (!records.length) throw new Error('The file has no prizes.');
+  if (records.length > 1000) throw new Error('Import up to 1,000 prizes per event.');
+  return records.map(({values,rowNo}) => {
+    const name = values[column]?.trim();
+    if (!name || Array.from(name).length > 120) throw new Error('Row ' + rowNo + ' needs a prize name of 1 to 120 characters.');
+    return name;
+  });
+}
+$('prizeFile').onchange = () => {
+  $('prizeImport').disabled = !$('prizeFile').files.length;
+};
+$('prizeImport').onclick = async () => {
+  const input = $('prizeFile');
+  const file = input.files[0];
+  if (!file || busy || state.pending || serverLoading) return;
+  const activeMode = mode;
+  const revision = state.rev;
+  input.disabled = $('prizeImport').disabled = true;
+  try {
+    const names = await parsePrizeFile(file);
+    if (mode !== activeMode || state.rev !== revision || busy || state.pending || serverLoading) {
+      notify('The draw changed while reading the file. Check the prize queue and try again.');
+      return;
+    }
+    const seen = new Set(state.prizes.map(prize => nameKey(prize.name)));
+    const newPrizes = [];
+    for (const name of names) {
+      const key = nameKey(name);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      newPrizes.push({id:newId(),name,qty:1});
+    }
+    if (state.prizes.length + newPrizes.length > 1000) throw new Error('The event can have up to 1,000 prizes.');
+    if (newPrizes.length && !await saveConfiguration('prizes',[...state.prizes,...newPrizes])) return;
+    input.value = '';
+    render();
+    const skipped = names.length - newPrizes.length;
+    notify(newPrizes.length + ' prizes imported.' + (skipped ? ' ' + skipped + ' duplicate names skipped.' : ''));
+  } catch (error) { notify(error.message); }
+  finally {
+    input.disabled = false;
+    $('prizeImport').disabled = !input.files.length;
+  }
+};
 $('staffFile').onchange = async event => {
   const file = event.currentTarget.files[0];
   event.currentTarget.value = '';
@@ -2129,6 +2247,7 @@ function exportCsv(name, rows) {
 $('templateButton').onclick = () => exportCsv('KINGS_Staff_Template.csv',[
   ['Name','Department','Campus']
 ]);
+$('prizeTemplate').onclick = () => exportCsv('KINGS_Prize_Template.csv',[['Prize Name']]);
 $('backupButton').onclick = () => download('KINGS_' + mode + '_Backup.json',
   JSON.stringify({format:rootKey,mode,state},null,2),'application/json');
 function validatedBackup(raw) {
@@ -2179,18 +2298,67 @@ $('restoreFile').onchange = async event => {
     notify('Backup restored.');
   } catch (error) { notify('Restore failed. ' + error.message); }
 };
+const resetKey = () => 'reset-password-' + mode;
+async function localResetDigest(password, salt) {
+  const key = await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+  const digest = await crypto.subtle.deriveBits({name:'PBKDF2',salt:Uint8Array.from(salt),hash:'SHA-256',iterations:600000},key,256);
+  return Array.from(new Uint8Array(digest)).join(',');
+}
 $('resetButton').onclick = () => {
-  if (onServer() || busy || state.pending || !confirm('Clear all roster, prize and winner data for ' + (mode === 'demo' ? 'Rehearsal' : 'the Live event') + '? Download a backup first if you need these records.')) return;
-  if (!saveState(initial(mode))) return;
-  resetPrizeForm();
-  render();
-  notify('Current mode reset.');
+  const form = $('resetForm');
+  form.hidden = !form.hidden;
+  $('resetButton').setAttribute('aria-expanded',String(!form.hidden));
+  form.reset();
+  if (form.hidden) return;
+  $('resetDescription').textContent = onServer() ? 'Re-enter the admin password to clear the Live event.' :
+    getLocal(resetKey()) ? 'Enter the reset password for this browser and mode.' :
+    'Choose a reset password of at least 8 characters. This browser will ask for it on future resets in this mode.';
+  $('resetPassword').focus();
+};
+$('resetForm').onsubmit = async event => {
+  event.preventDefault();
+  if (busy || state.pending || serverLoading) return;
+  const activeMode = mode;
+  const revision = state.rev;
+  const server = onServer();
+  const key = resetKey();
+  const password = $('resetPassword').value;
+  const saved = server ? null : getLocal(key);
+  if (!server && !saved && password.length < 8) { notify('Use at least 8 characters for the reset password.'); return; }
+  if (!confirm('Clear all staff, prizes and winners for ' + (mode === 'demo' ? 'Rehearsal' : 'the Live event') + '? Download a backup first if you need these records.')) return;
+  event.currentTarget.reset();
+  busy = true;
+  try {
+    let cleared;
+    if (server) cleared = await writeServer('reset',{password});
+    else {
+      const {salt,digest} = saved ? JSON.parse(saved) : {salt:Array.from(crypto.getRandomValues(new Uint8Array(16)))};
+      const candidate = await localResetDigest(password,salt);
+      if (mode !== activeMode || state.rev !== revision || getLocal(key) !== saved) {
+        notify('The draw changed. Check the current records and try again.');
+        return;
+      }
+      if (saved && candidate !== digest) { notify('The reset password was incorrect.'); return; }
+      if (!saved) saveLocal(key,JSON.stringify({salt,digest:candidate}));
+      cleared = saveState({...state,staff:[],prizes:[],winners:[],pending:null});
+    }
+    if (cleared) {
+      showTab('backup');
+      resetPrizeForm();
+      notify('Staff, prizes and winners cleared.');
+    }
+  } catch { notify('Could not reset the draw. Use HTTPS or reopen this file and try again.'); }
+  finally {
+    busy = false;
+    render();
+  }
 };
 
 const audio = new Audio();
 const playlistLimit = 4;
 let tracks = [];
 let trackIndex = 0;
+let playlistStarted = false;
 let activeUrl;
 let drawMusicPlaying = false;
 let musicGeneration = 0;
@@ -2199,6 +2367,8 @@ let context;
 let synthTimer;
 let musicGain;
 let celebrationGain;
+let celebrationLimiter;
+let celebrationTimer;
 let dbPromise;
 function openMusicDB() {
   if (!('indexedDB' in window)) return Promise.reject(new Error('Local audio storage is unavailable.'));
@@ -2300,13 +2470,15 @@ function playTone(destination,midi,when,length,strength,type) {
   tone.stop(when + length + .02);
   tone.onended = () => envelope.disconnect();
 }
-function playInstrumental(run) {
+function playInstrumental(run, phase) {
   getAudioContext();
   const resume = context.resume();
   musicGain = context.createGain();
   musicGain.gain.value = audioSettings.volume / 100 * .24;
   musicGain.connect(context.destination);
-  const chords = [[50,57,62,65,69,74],[46,53,58,62,65,70],[48,55,60,64,67,72],[45,52,57,60,64,69]];
+  const prize = phase === 'prize';
+  const chords = prize ? [[47,54,59,62,66,71],[43,50,55,59,62,67],[45,52,57,61,64,69],[42,49,54,57,61,66]] :
+    [[50,57,62,65,69,74],[46,53,58,62,65,70],[48,55,60,64,67,72],[45,52,57,60,64,69]];
   let step = 0;
   let time = context.currentTime + .045;
   function schedule() {
@@ -2321,7 +2493,7 @@ function playInstrumental(run) {
       const pitch = chord[[2,4,3,5,4,3,5,4][step % 8]];
       playTone(musicGain,pitch,time,.36,.12,'sine');
       step++;
-      time += .215;
+      time += prize ? .183 : .215;
     }
   }
   schedule();
@@ -2329,32 +2501,54 @@ function playInstrumental(run) {
   return resume;
 }
 function stopCelebrationMusic() {
+  clearInterval(celebrationTimer);
   if (!celebrationGain) return;
   celebrationGain.disconnect();
+  celebrationLimiter.disconnect();
   celebrationGain = undefined;
+  celebrationLimiter = undefined;
 }
 function playCelebrationMusic(won) {
   stopDrawMusic();
   stopCelebrationMusic();
   if (!audioSettings.volume || !context || context.state === 'closed') return;
   const output = context.createGain();
+  const limiter = context.createDynamicsCompressor();
+  limiter.threshold.value = -12;
+  limiter.ratio.value = 5;
+  limiter.connect(context.destination);
   celebrationGain = output;
+  celebrationLimiter = limiter;
   output.gain.value = audioSettings.volume / 100;
-  output.connect(context.destination);
-  const start = context.currentTime + .035;
-  const phrase = won ? [
-    [53,60,65,69,72], [55,62,67,71,74], [57,64,69,72,76], [48,60,64,67,72]
-  ] : [[48,55,60,64,67], [53,60,65,69,72], [48,55,60,64,76]];
-  phrase.forEach((chord,index) => {
-    const time = start + index * .79;
-    const final = index === phrase.length - 1;
-    playTone(output,chord[0],time,final ? .92 : .53,.14,'sine');
-    chord.slice(1).forEach((pitch,note) => {
-      playTone(output,pitch,time+note*.11,final ? .91 : .44,.06,'triangle');
-    });
-    playTone(output,chord.at(-1) + 12,time+.37,final ? .78 : .28,.052,'sine');
-  });
-  setTimeout(() => { if (celebrationGain === output) stopCelebrationMusic(); },phrase.length * 790 + 750);
+  output.connect(limiter);
+  const chords = won ? [[48,60,64,67],[55,59,62,67],[57,60,64,69],[53,60,65,69]] :
+    [[50,62,66,69],[47,59,62,66],[43,59,62,67],[45,57,61,69]];
+  const lead = won ? [0,2,1,3,2,1,3,0] : [1,0,2,3,1,2,0,3];
+  const tick = won ? .214 : .234;
+  let time = context.currentTime + .025;
+  let step = 0;
+  function schedule() {
+    if (celebrationGain !== output) return;
+    if (time < context.currentTime) time = context.currentTime + .025;
+    while (time < context.currentTime + .21) {
+      const chord = chords[Math.floor(step / 8) % chords.length];
+      const beat = step % 8;
+      if (beat % 2 === 0) {
+        playTone(output,33,time,.15,.31,'sine');
+        playTone(output,chord[0]-12,time+.028,.28,.29,'triangle');
+      }
+      if (beat === 2 || beat === 6) playTone(output,53,time,.079,.13,'square');
+      if (beat === 0 || beat === 4) {
+        chord.slice(1).forEach((pitch,index) => playTone(output,pitch,time+index*.014,.33,.11,'sawtooth'));
+      }
+      playTone(output,chord[lead[beat]]+12,time,.19,.21,'triangle');
+      playTone(output,chord[3]+24,time+.11,.12,.049,'sine');
+      time += tick;
+      step++;
+    }
+  }
+  schedule();
+  celebrationTimer = setInterval(schedule,75);
 }
 function handleMusicFailure(run) {
   if (run !== musicGeneration || !drawMusicPlaying) return;
@@ -2386,16 +2580,21 @@ audio.addEventListener('ended',() => {
   failedTracks = 0;
   advancePlaylist();
 });
-function startDrawMusic() {
+function startDrawMusic(phase) {
   stopCelebrationMusic();
   const run = ++musicGeneration;
   drawMusicPlaying = true;
   failedTracks = 0;
   function play() {
     if (!drawMusicPlaying || run !== musicGeneration) return;
-    if (tracks.length) playPlaylistTrack(run);
+    if (tracks.length) {
+      releaseAudioFile();
+      if (playlistStarted) trackIndex = (trackIndex + 1) % tracks.length;
+      playlistStarted = true;
+      playPlaylistTrack(run);
+    }
     else {
-      try { playInstrumental(run).catch(() => handleMusicFailure(run)); }
+      try { playInstrumental(run,phase).catch(() => handleMusicFailure(run)); }
       catch { handleMusicFailure(run); }
     }
   }
@@ -2434,6 +2633,7 @@ async function removePlaylistTrack(track) {
   releaseAudioFile();
   tracks = tracks.filter(item => item.id !== track.id);
   trackIndex = Math.max(0,tracks.indexOf(current));
+  if (track === current) playlistStarted = false;
   renderPlaylist();
   try { await musicStore('readwrite',store => store.delete(track.id)); }
   catch { notify('The song was removed from this session. Browser storage could not be updated.'); }

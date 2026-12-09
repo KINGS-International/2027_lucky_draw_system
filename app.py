@@ -236,6 +236,10 @@ def update(db, action, data):
         replace_staff(db, data, state)
     elif action == "prizes":
         replace_prizes(db, data, state)
+    elif action == "reset":
+        db.execute("DELETE FROM winners")
+        db.execute("DELETE FROM prizes")
+        db.execute("DELETE FROM staff")
     else:
         update_round(db, action, state)
     db.execute("UPDATE draw SET revision=revision+1 WHERE id=1")
@@ -343,7 +347,7 @@ def create_application(db_path, admin_password, viewer_password=None, admin_user
                     prizes = [{"name":prize["name"],"remaining":1} for prize in remaining_awards(draw)]
                     return jsonify({"winners":winners,"prizes":prizes})
                 action = route.removeprefix("/api/")
-                if method != "POST" or route != "/api/" + action or action not in ("staff","prizes","shortlist","prize","winner"):
+                if method != "POST" or route != "/api/" + action or action not in ("staff","prizes","shortlist","prize","winner","reset"):
                     return send("404 Not Found","Page not found.")
                 if environ.get("HTTP_X_KINGS_DRAW") != "1" or environ.get("CONTENT_TYPE","").split(";")[0] != "application/json":
                     raise DrawError("Send the request from the KINGS admin page.", "403 Forbidden")
@@ -356,6 +360,11 @@ def create_application(db_path, admin_password, viewer_password=None, admin_user
                         raise ValueError()
                 except (ValueError,UnicodeError) as exc:
                     raise DrawError("Invalid or oversized JSON request.") from exc
+                if action == "reset":
+                    password = data.get("password")
+                    if (not isinstance(password, str) or len(password) > 256
+                            or not hmac.compare_digest(password.encode("utf-8", errors="surrogatepass"), admin_password.encode())):
+                        raise DrawError("The admin password was incorrect.", "403 Forbidden")
                 changed = update(db,action,data)
             return jsonify(changed)
         except DrawError as error:
