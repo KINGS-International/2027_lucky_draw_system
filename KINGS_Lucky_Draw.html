@@ -520,13 +520,10 @@ body .wrap > header{height:auto;min-height:0;padding-block:clamp(4px,1dvh,10px);
 :is(.drum-mixing,.prize-drum-screen) .drum-track .drum-ball{
   left:50%;top:50%;animation:globe-orbit calc(var(--pace) * var(--orbit-slowdown,1)) linear var(--delay) infinite;
 }
-.staff-final-five #lotteryDrum{--orbit-slowdown:1.75}
+.staff-final-five #lotteryDrum,.prize-drum-screen{--orbit-slowdown:1.3}
 @keyframes globe-orbit{
-  0%,100%{transform:translate(-50%,-50%) rotate(var(--angle)) translateX(var(--radius)) rotate(calc(-1 * var(--angle)))}
-  22%{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 138deg)) translateX(calc(var(--radius) * .38)) rotate(calc(-1 * var(--angle) - 153deg))}
-  47%{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 221deg)) translateX(calc(var(--radius) * .99)) rotate(calc(-1 * var(--angle) - 207deg))}
-  70%{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 306deg)) translateX(calc(var(--radius) * .56)) rotate(calc(-1 * var(--angle) - 321deg))}
-  86%{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 380deg)) translateX(calc(var(--radius) * .93)) rotate(calc(-1 * var(--angle) - 368deg))}
+  from{transform:translate(-50%,-50%) rotate(var(--angle)) translateX(var(--radius)) rotate(calc(-1 * var(--angle)))}
+  to{transform:translate(-50%,-50%) rotate(calc(var(--angle) + 360deg)) translateX(var(--radius)) rotate(calc(-1 * var(--angle) - 360deg))}
 }
 .stage .prize-drum-screen{position:absolute;inset:0;z-index:4;display:grid;place-items:center;container-type:size;background:radial-gradient(ellipse at 50% 45%,#293c58,#111b2e 54%,#080d18)}
 .prize-drum-show{position:relative;width:100%;height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;justify-items:center;align-items:center;gap:clamp(3px,1.2cqh,11px);padding:clamp(7px,2.8cqh,25px) 12px}
@@ -772,7 +769,7 @@ body{background:var(--stage-navy)}
       <div class="spin-meter" id="spinMeter" aria-hidden="true" hidden><i></i></div>
       <div class="stage-actions">
         <button class="primary" id="spinButton" type="button">✦ &nbsp; Start Draw</button>
-        <button class="primary" id="fillStaffButton" type="button" hidden>Load all staff now</button>
+        <button class="primary" id="fillStaffButton" type="button" hidden>Skip loading</button>
       </div>
       <p class="hint" id="stageHint"></p>
       <p role="status" id="announcement" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></p>
@@ -1122,9 +1119,9 @@ function createDrumBalls(count, container = $('drumBalls')) {
       'rest-y':50 + (restY - 50) * restScale + '%',
       size:16 + (index % 2),
       angle:Math.atan2(y - 50,x - 50) + 'rad',
-      radius:Math.min(39,18 + Math.hypot(x - 50,y - 50) * .53) + 'cqw',
-      pace:(1.38 + (index % 7) * .17) + 's',
-      delay:-index * .183 + 's'
+      radius:Math.hypot(x - 50,y - 50) * .79 + 'cqw',
+      pace:(Math.hypot(x - 50,y - 50) < 26 ? 3.6 : 5) + 's',
+      delay:-(performance.now() / 1000 % 18) + 's'
     };
     for (const [key,value] of Object.entries(properties)) ball.style.setProperty('--' + key, value);
     return ball;
@@ -1227,12 +1224,11 @@ function paintPopulation(now) {
   for (let index = 0; index < visibleCount; index++) {
     const person = population[index];
     if (foregroundIds.has(person.id)) continue;
-    const movingAngle = person.angle + (populationMoving ? time * person.speed + Math.sin(time * 8 + person.angle) * .53 : 0);
-    const orbit = populationMoving ? person.orbit * (.72 + .28 * Math.sin(time * 7 + person.angle)) : person.orbit;
+    const movingAngle = person.angle + (populationMoving ? time * person.speed : 0);
     const lift = populationMoving ? .48 : .68;
     const heightScale = populationMoving ? .44 : .26;
-    let x = width * (.5 + Math.cos(movingAngle) * orbit * .43);
-    let y = height * (lift + Math.sin(movingAngle) * orbit * heightScale);
+    let x = width * (.5 + Math.cos(movingAngle) * person.orbit * .43);
+    let y = height * (lift + Math.sin(movingAngle) * person.orbit * heightScale);
     let size = radius;
     if (populationPour && index >= populationPour.start) {
       const {start,end,at,spread,flight} = populationPour;
@@ -1272,7 +1268,7 @@ function populateDrum(pool, labels, loaded = pool.length) {
   populationPour = null;
   population = pool.map((person,index) => ({
     id:person.id, angle:index * Math.PI * (3-Math.sqrt(5)),
-    orbit:Math.sqrt((index+.5)/pool.length), speed:(index % 2 ? 1 : -1) * (3.1 + (index % 7)*.28)
+    orbit:Math.sqrt((index+.5)/pool.length), speed:(index % 2 ? 1 : -1) * (1.1 + (index % 7)*.13)
   }));
   foregroundBalls = createDrumBalls(pool.length);
   foregroundIds = updateDrumNames(foregroundBalls,pool.slice(0,Math.min(loaded,foregroundBalls.length)),labels);
