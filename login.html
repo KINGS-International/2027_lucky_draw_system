@@ -44,9 +44,7 @@ a{color:#f2d69c;text-underline-offset:.22em}
 const $ = id => document.getElementById(id);
 const secure = location.protocol === 'https:' || ['127.0.0.1','localhost','[::1]'].includes(location.hostname);
 const lanHttp = $('loginForm').dataset.lanHttp === 'enabled';
-if (lanHttp) {
-  $('feedback').textContent = 'Local network sign-in uses unencrypted HTTP. Use a Lucky Draw-only password.';
-} else if (!secure) {
+if (!secure && !lanHttp) {
   $('feedback').textContent = 'Open the event’s HTTPS address to sign in.';
   for (const field of $('loginForm').elements) field.disabled = true;
 }
