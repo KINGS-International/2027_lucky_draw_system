@@ -1590,6 +1590,7 @@ function chooseWheelPrize(options) {
   return options[randomIndex(options.length)];
 }
 function playPrizeDrum(person, target, options) {
+  const mixTime = 10_000;
   const slideTime = 1480;
   const panel = $('prizeDrumPanel');
   const holder = $('prizeDrumBalls');
@@ -1646,7 +1647,7 @@ function playPrizeDrum(person, target, options) {
           resolve();
         },reducedMotion ? 450 : 1150);
       },reducedMotion ? 150 : slideTime);
-    },reducedMotion ? 600 : 3650);
+    },mixTime);
   });
 }
 function showStagePanel(panel) {
@@ -2504,6 +2505,21 @@ function stopCelebrationMusic() {
   celebrationGain = undefined;
   celebrationLimiter = undefined;
 }
+function playCelebrationPercussion(output, noise, time, cymbal) {
+  const hit = context.createBufferSource();
+  const filter = context.createBiquadFilter();
+  const envelope = context.createGain();
+  const length = cymbal ? .48 : .15;
+  hit.buffer = noise;
+  filter.type = cymbal ? 'highpass' : 'bandpass';
+  filter.frequency.value = cymbal ? 4800 : 1500;
+  envelope.gain.setValueAtTime(cymbal ? .25 : .22,time);
+  envelope.gain.exponentialRampToValueAtTime(.0001,time + length);
+  hit.connect(filter).connect(envelope).connect(output);
+  hit.onended = () => { filter.disconnect(); envelope.disconnect(); };
+  hit.start(time);
+  hit.stop(time + length);
+}
 function playCelebrationMusic(won) {
   stopDrawMusic();
   stopCelebrationMusic();
@@ -2517,28 +2533,43 @@ function playCelebrationMusic(won) {
   celebrationLimiter = limiter;
   output.gain.value = audioSettings.volume / 100;
   output.connect(limiter);
-  const chords = won ? [[48,60,64,67],[55,59,62,67],[57,60,64,69],[53,60,65,69]] :
-    [[50,62,66,69],[47,59,62,66],[43,59,62,67],[45,57,61,69]];
-  const lead = won ? [0,2,1,3,2,1,3,0] : [1,0,2,3,1,2,0,3];
-  const tick = won ? .214 : .234;
+  const noise = context.createBuffer(1,Math.ceil(context.sampleRate * .5),context.sampleRate);
+  const samples = noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  // Each bar has a bass note, a brass harmony and an eight-step lead phrase.
+  const bars = [
+    [48,[60,64,67],[72,0,72,0,76,79,0,0]],
+    [48,[60,64,67],[84,0,0,79,76,0,79,0]],
+    [53,[60,65,69],[81,0,81,84,89,0,84,0]],
+    [55,[59,62,67],[83,0,81,79,74,0,79,0]],
+    [57,[60,64,69],[84,0,84,81,88,0,84,0]],
+    [53,[60,65,69],[89,0,88,84,81,0,84,0]],
+    [55,[59,62,67],[83,79,83,86,91,0,86,83]],
+    [48,[60,64,67],[84,0,0,79,84,0,0,0]]
+  ];
+  const transpose = won ? 2 : 0;
+  const tick = won ? .217 : .23;
   let time = context.currentTime + .025;
   let step = 0;
   function schedule() {
     if (celebrationGain !== output) return;
     if (time < context.currentTime) time = context.currentTime + .025;
     while (time < context.currentTime + .21) {
-      const chord = chords[Math.floor(step / 8) % chords.length];
+      const [bass,harmony,lead] = bars[Math.floor(step / 8) % bars.length];
       const beat = step % 8;
-      if (beat % 2 === 0) {
-        playTone(output,33,time,.15,.31,'sine');
-        playTone(output,chord[0]-12,time+.028,.28,.29,'triangle');
-      }
-      if (beat === 2 || beat === 6) playTone(output,53,time,.079,.13,'square');
       if (beat === 0 || beat === 4) {
-        chord.slice(1).forEach((pitch,index) => playTone(output,pitch,time+index*.014,.33,.11,'sawtooth'));
+        playTone(output,34,time,.19,.32,'sine');
+        playTone(output,bass+transpose,time,.37,.25,'triangle');
+        for (const note of harmony) playTone(output,note+transpose,time,.34,.073,'triangle');
       }
-      playTone(output,chord[lead[beat]]+12,time,.19,.21,'triangle');
-      playTone(output,chord[3]+24,time+.11,.12,.049,'sine');
+      if (beat === 2 || beat === 6) playCelebrationPercussion(output,noise,time,false);
+      if (step % 16 === 0) playCelebrationPercussion(output,noise,time,true);
+      if (lead[beat]) {
+        const note = lead[beat] + transpose;
+        const length = lead[beat + 1] ? .19 : .31;
+        playTone(output,note,time,length,.22,'triangle');
+        playTone(output,note-12,time+.012,length,.065,'sawtooth');
+      }
       time += tick;
       step++;
     }
